@@ -1,7 +1,8 @@
 import { mockApi } from './mocks/mockApi.js';
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true' || !import.meta.env.VITE_API_BASE;
+// Only use mock mode when explicitly enabled via VITE_USE_MOCK=true
+const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 
 // Real API functions
 async function request(endpoint, options = {}) {
