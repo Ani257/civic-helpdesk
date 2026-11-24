@@ -1,0 +1,27 @@
+# Environment & Secrets (still allows .env.example to be tracked)
+.env
+.env.local
+.env.*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node / React Frontend
+node_modules/
+frontend/dist/
+npm-debug.log*
+
+# Replit Internal Caches & Packages
+.pythonlibs/
+.cache/
+.upm/
+.local/
+
+# OS
+.DS_Store
+Thumbs.db
