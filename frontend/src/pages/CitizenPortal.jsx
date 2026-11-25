@@ -1,7 +1,10 @@
-import { useState } from 'react';
-import { Send, Loader2, AlertCircle, CheckCircle, Copy, FileText, Check } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Send, Loader2, AlertCircle, CheckCircle, Copy, FileText, Check, Shield, MapPin, Building2, Globe, Mic } from 'lucide-react';
 import api from '../api';
 import StatusBadge from '../components/StatusBadge';
+import LanguageSelector from '../components/LanguageSelector';
+import VoiceInput from '../components/VoiceInput';
+import SampleComplaintChips from '../components/SampleComplaintChips';
 
 const DEPARTMENTS = [
   { code: 'GENERAL', name: 'General Civic Services', description: 'Other public civic issues' },
@@ -11,34 +14,119 @@ const DEPARTMENTS = [
   { code: 'BTP', name: 'Bengaluru Traffic Police', description: 'Traffic signals, traffic hazards, road obstructions' },
 ];
 
+const PLACEHOLDERS = {
+  English: 'Describe the civic issue in detail (e.g., "Large pothole on MG Road near Metro station")',
+  Kannada: 'ನಗರಸಮಸ್ಯ ವಿವರಿಸಿ (ಉದಾ: ಮೆಟ್ರೊ ಗುಂಡು)',
+  Hindi: 'नगर समस्या वर्णन करें (उदाहरण: मेट्रो गड्ढा)',
+};
+
+const LOCATION_PLACEHOLDERS = {
+  English: 'e.g., Koramangala, Whitefield, MG Road',
+  Kannada: 'ಉದಾ: ಕೊರಮಂಗಲ, ವೈಟ್‌ಫೀಲ್ಡ್',
+  Hindi: 'उदाहरण: कोरमंगला, व्हाइटफील्ड',
+};
+
+const LOCALES = {
+  English: 'en-IN',
+  ಕನ್ನಡ: 'kn-IN',
+  हिन्दी: 'hi-IN',
+};
+
 export default function CitizenPortal() {
   const [formData, setFormData] = useState({
     text: '',
     location_area: 'Bengaluru',
     department: 'GENERAL',
   });
+  const [selectedLanguage, setSelectedLanguage] = useState('English');
+  const [selectedLocale, setSelectedLocale] = useState('en-IN');
+  const [inputMode, setInputMode] = useState('text'); // 'text' | 'voice'
+  const [voiceContributed, setVoiceContributed] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
   const [copied, setCopied] = useState(false);
+  const textareaRef = useRef(null);
 
-  const handleChange = (e) => {
+  // Handle language change
+  const handleLanguageChange = (locale, nativeName) => {
+    setSelectedLocale(locale);
+    setSelectedLanguage(nativeName);
+    setVoiceError('');
+  };
+
+  // Handle voice transcript
+  const handleVoiceTranscript = (transcript) => {
+    if (transcript.trim()) {
+      setFormData(prev => ({
+        ...prev,
+        text: prev.text + (prev.text ? ' ' : '') + transcript
+      }));
+      setInputMode('voice');
+      setVoiceContributed(true);
+      setVoiceError('');
+    }
+  };
+
+  // Handle voice error
+  const handleVoiceError = (message) => {
+    setVoiceError(message);
+  };
+
+  // Handle text change - reset input_mode to 'text' only if field was cleared and new text entered
+  const handleTextChange = (e) => {
+    const newText = e.target.value;
+    const wasEmpty = !formData.text.trim();
+
+    setFormData(prev => ({ ...prev, text: newText }));
+    if (error) setError('');
+
+    // Reset to 'text' only if field was completely cleared and now has new content
+    if (voiceContributed && wasEmpty && newText.trim()) {
+      setInputMode('text');
+      setVoiceContributed(false);
+    }
+  };
+
+  // Handle other form fields
+  const handleFieldChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
     if (error) setError('');
   };
 
+  // Handle sample complaint selection
+  const handleSampleSelect = (sampleText) => {
+    const wasEmpty = !formData.text.trim();
+    setFormData(prev => ({ ...prev, text: sampleText }));
+    if (wasEmpty || !voiceContributed) {
+      setInputMode('text');
+      setVoiceContributed(false);
+    }
+    // If voice already contributed and field not empty, keep 'voice'
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setVoiceError('');
     setLoading(true);
 
     try {
-      const response = await api.submitComplaint(formData);
+      const response = await api.submitComplaint({
+        ...formData,
+        selected_language: selectedLanguage,
+        input_mode: inputMode,
+      });
       setSubmittedTicket(response.ticket);
       setSuccess('Complaint submitted successfully!');
       setFormData({ text: '', location_area: 'Bengaluru', department: 'GENERAL' });
+      setSelectedLanguage('English');
+      setSelectedLocale('en-IN');
+      setInputMode('text');
+      setVoiceContributed(false);
     } catch (err) {
       setError(err.message || 'Failed to submit complaint. Please try again.');
     } finally {
@@ -55,159 +143,374 @@ export default function CitizenPortal() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Report a Civic Issue</h1>
-        <p className="text-gray-600">Submit a complaint about an issue in your area — we'll route it to the right department</p>
-      </div>
+    <div className="min-h-screen bg-gray-50">
+      {/* Hero Section */}
+      <section className="bg-navy-900 text-white py-12 sm:py-16">
+        <div className="max-w-6xl mx-auto px-4 text-center">
+          <div className="inline-flex items-center gap-2 bg-saffron-500/20 text-saffron-300 px-4 py-2 rounded-full text-sm font-medium mb-6">
+            <Shield className="w-4 h-4" aria-hidden="true" />
+            <span>Bengaluru Civic Helpdesk</span>
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-bold mb-4">Report Civic Issues in Your Language</h1>
+          <p className="text-lg sm:text-xl text-navy-100 max-w-2xl mx-auto mb-8">
+            Submit complaints about potholes, streetlights, water supply, garbage, and traffic issues.
+            Choose your language - English, Kannada, or Hindi - and use voice input if you prefer.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+            <a
+              href="#complaint-form"
+              className="px-8 py-3 bg-saffron-500 text-white font-semibold rounded-lg hover:bg-saffron-600 transition-colors focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:ring-offset-2 focus:ring-offset-navy-900"
+            >
+              Submit a Complaint
+            </a>
+            <a
+              href="/track"
+              className="px-8 py-3 bg-white/10 text-white font-semibold rounded-lg hover:bg-white/20 transition-colors focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-navy-900"
+            >
+              Track Existing Ticket
+            </a>
+          </div>
+        </div>
+      </section>
 
-      {success && (
-        <div className="bg-green-50 border border-green-200 rounded-lg p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4" role="alert">
-          <div className="flex items-start gap-3 flex-1">
-            <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
-            <div>
-              <p className="font-medium text-green-800">{success}</p>
-              {submittedTicket && (
-                <div className="mt-3 space-y-2">
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-medium text-gray-900 w-24">Ticket ID:</span>
-                    <code className="font-mono text-blue-700 bg-white px-2 py-1 rounded border flex-1 break-all">{submittedTicket.ticket_id}</code>
-                    <button
-                      onClick={copyTicketId}
-                      className="p-1.5 text-gray-500 hover:text-gray-700 transition"
-                      aria-label={copied ? 'Copied!' : 'Copy ticket ID'}
-                    >
-                      {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-medium text-gray-900 w-24">Area:</span>
-                    <span className="text-gray-700">{submittedTicket.location_area}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-medium text-gray-900 w-24">Department:</span>
-                    <span className="text-gray-700">{submittedTicket.department}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-sm">
-                    <span className="font-medium text-gray-900 w-24">Status:</span>
-                    <StatusBadge status={submittedTicket.status} />
+      {/* Main Content */}
+      <main className="max-w-6xl mx-auto px-4 py-8 -mt-6">
+        <div className="grid lg:grid-cols-3 gap-8">
+          {/* Complaint Form */}
+          <div className="lg:col-span-2" id="complaint-form">
+            {success && (
+              <div className="bg-green-50 border border-green-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 animate-fade-in" role="alert">
+                <div className="flex items-start gap-3 flex-1">
+                  <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                  <div>
+                    <p className="font-medium text-green-800">{success}</p>
+                    {submittedTicket && (
+                      <div className="mt-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Ticket ID:</span>
+                          <div className="flex items-center gap-2 flex-1">
+                            <code className="font-mono text-saffron-700 bg-white px-3 py-1.5 rounded border border-gray-200 flex-1 break-all">{submittedTicket.ticket_id}</code>
+                            <button
+                              onClick={copyTicketId}
+                              className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                              aria-label={copied ? 'Copied!' : 'Copy ticket ID'}
+                            >
+                              {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Area:</span>
+                          <span className="text-gray-700">{submittedTicket.location_area}</span>
+                        </div>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Department:</span>
+                          <span className="text-gray-700">{submittedTicket.department}</span>
+                        </div>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Status:</span>
+                          <StatusBadge status={submittedTicket.status} size="md" />
+                        </div>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Language:</span>
+                          <span className="text-gray-700">{submittedTicket.selected_language || 'English'}</span>
+                        </div>
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Input Mode:</span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-saffron-100 text-saffron-700">
+                            {submittedTicket.input_mode === 'voice' ? (
+                              <>
+                                <Mic className="w-3 h-3 mr-1" aria-hidden="true" />
+                                Voice
+                              </>
+                            ) : (
+                              'Text'
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
+              </div>
+            )}
+
+            {(error || voiceError) && (
+              <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3 mb-6 animate-fade-in" role="alert">
+                <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
+                <p className="text-red-800">{error || voiceError}</p>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8 space-y-6" noValidate>
+              {/* Language Selector */}
+              <LanguageSelector
+                value={selectedLocale}
+                onChange={handleLanguageChange}
+                disabled={loading}
+              />
+
+              {/* Complaint Description */}
+              <div>
+                <label htmlFor="text" className="block text-sm font-medium text-gray-700 mb-2">
+                  Describe the Issue <span className="text-red-500" aria-hidden="true">*</span>
+                </label>
+                <div className="relative">
+                  <textarea
+                    ref={textareaRef}
+                    id="text"
+                    name="text"
+                    required
+                    minLength={3}
+                    rows={5}
+                    value={formData.text}
+                    onChange={handleTextChange}
+                    placeholder={PLACEHOLDERS[selectedLanguage] || PLACEHOLDERS.English}
+                    className={`w-full px-4 py-3 pr-14 border rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors ${error ? 'border-red-300' : 'border-gray-200'}`}
+                    aria-describedby="text-hint"
+                    aria-invalid={!!error}
+                  />
+                  <VoiceInput
+                    locale={selectedLocale}
+                    onTranscript={handleVoiceTranscript}
+                    onError={handleVoiceError}
+                    disabled={loading}
+                  />
+                </div>
+                <p id="text-hint" className="mt-1.5 text-xs text-gray-500">Minimum 3 characters. Be specific about location and issue.</p>
+              </div>
+
+              {/* Sample Complaint Chips */}
+              <SampleComplaintChips
+                language={selectedLanguage}
+                onSelect={handleSampleSelect}
+                disabled={loading}
+              />
+
+              {/* Location & Department */}
+              <div className="grid md:grid-cols-2 gap-6">
+                <div>
+                  <label htmlFor="location_area" className="block text-sm font-medium text-gray-700 mb-2">
+                    Area / Locality <span className="text-red-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" aria-hidden="true" />
+                    <input
+                      type="text"
+                      id="location_area"
+                      name="location_area"
+                      required
+                      value={formData.location_area}
+                      onChange={handleFieldChange}
+                      placeholder={LOCATION_PLACEHOLDERS[selectedLanguage] || LOCATION_PLACEHOLDERS.English}
+                      className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="department" className="block text-sm font-medium text-gray-700 mb-2">
+                    Department <span className="text-red-500" aria-hidden="true">*</span>
+                  </label>
+                  <div className="relative">
+                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" aria-hidden="true" />
+                    <select
+                      id="department"
+                      name="department"
+                      required
+                      value={formData.department}
+                      onChange={handleFieldChange}
+                      className="w-full pl-10 pr-10 py-3 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors appearance-none bg-white"
+                    >
+                      {DEPARTMENTS.map(dept => (
+                        <option key={dept.code} value={dept.code}>
+                          {dept.code} - {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                    <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              {/* Department Guide */}
+              <div className="bg-navy-50 border border-navy-100 rounded-xl p-5">
+                <p className="text-sm font-medium text-navy-800 mb-3 flex items-center gap-2">
+                  <Building2 className="w-4 h-4" aria-hidden="true" />
+                  Department Guide
+                </p>
+                <div className="space-y-2 text-xs text-navy-600">
+                  {DEPARTMENTS.map(dept => (
+                    <div key={dept.code} className="flex gap-3 p-2 bg-white/50 rounded-lg">
+                      <span className="font-medium text-navy-900 w-20 flex-shrink-0">{dept.code}</span>
+                      <span>{dept.description}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Submit Button */}
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full sm:w-auto px-10 py-4 bg-saffron-500 text-white font-semibold rounded-xl hover:bg-saffron-600 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-3"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+                    Submitting...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-5 h-5" aria-hidden="true" />
+                    Submit Complaint
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Track Link */}
+            {submittedTicket && !loading && !success && (
+              <div className="bg-saffron-50 border border-saffron-200 rounded-xl p-5 text-center animate-fade-in">
+                <p className="text-saffron-800 font-medium mb-4">Your complaint has been submitted successfully!</p>
+                <a
+                  href={`/track?t=${submittedTicket.ticket_id}`}
+                  className="inline-flex items-center gap-2 px-6 py-3 bg-saffron-500 text-white font-semibold rounded-xl hover:bg-saffron-600 transition-colors"
+                >
+                  <FileText className="w-4 h-4" aria-hidden="true" />
+                  Track This Complaint
+                </a>
+              </div>
+            )}
+
+            {/* Note about backend compatibility */}
+            <div className="mt-6 p-4 bg-gray-50 border border-gray-200 rounded-xl">
+              <p className="text-xs text-gray-600 text-center">
+                <strong className="text-gray-900">Note:</strong> In live API mode, <code className="bg-white px-1.5 py-0.5 rounded text-saffron-700 font-mono">selected_language</code> and <code className="bg-white px-1.5 py-0.5 rounded text-saffron-700 font-mono">input_mode</code> are sent with the request, but the current backend version stores default values (English/text). Mock mode fully persists these fields.
+              </p>
+            </div>
+          </div>
+
+          {/* Sidebar Info */}
+          <div className="hidden lg:block">
+            <div className="sticky top-24 space-y-6">
+              {/* Quick Stats */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
+                  <Shield className="w-5 h-5 text-saffron-500" aria-hidden="true" />
+                  Why Use This Portal?
+                </h3>
+                <ul className="space-y-3 text-sm text-gray-600">
+                  <li className="flex items-start gap-3">
+                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
+                    <span>Direct routing to the right department</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
+                    <span>Track status with your ticket ID</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
+                    <span>Submit in English, Kannada, or Hindi</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
+                    <span>Voice input for hands-free reporting</span>
+                  </li>
+                </ul>
+              </div>
+
+              {/* Language Support */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
+                  <Globe className="w-5 h-5 text-saffron-500" aria-hidden="true" />
+                  Language Support
+                </h3>
+                <div className="space-y-2">
+                  {Object.entries(LOCALES).map(([name, locale]) => (
+                    <div key={locale} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                      <span className="text-sm font-medium text-gray-900 w-24">{name}</span>
+                      <span className="text-xs text-gray-500 font-mono px-2 py-1 bg-white rounded border">{locale}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Voice Input Info */}
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
+                  <Mic className="w-5 h-5 text-saffron-500" aria-hidden="true" />
+                  Voice Input Tips
+                </h3>
+                <ul className="space-y-2 text-sm text-gray-600">
+                  <li className="flex items-start gap-2">
+                    <span className="text-saffron-500">-</span>
+                    <span>Click microphone, speak clearly, click again to stop</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-saffron-500">-</span>
+                    <span>Works best in Chrome, Edge, Safari</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-saffron-500">-</span>
+                    <span>Select your language first for accurate recognition</span>
+                  </li>
+                  <li className="flex items-start gap-2">
+                    <span className="text-saffron-500">-</span>
+                    <span>Transcript appends to existing text - no overwriting</span>
+                  </li>
+                </ul>
+              </div>
             </div>
           </div>
         </div>
-      )}
+      </main>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 flex items-start gap-3" role="alert">
-          <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
-          <p className="text-red-800">{error}</p>
-        </div>
-      )}
-
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-6" noValidate>
-        <div>
-          <label htmlFor="text" className="block text-sm font-medium text-gray-700 mb-2">
-            Describe the Issue <span className="text-red-500" aria-hidden="true">*</span>
-          </label>
-          <textarea
-            id="text"
-            name="text"
-            required
-            minLength={3}
-            rows={5}
-            value={formData.text}
-            onChange={handleChange}
-            placeholder="Describe the civic issue in detail (e.g., 'Large pothole on MG Road near Metro station causing traffic congestion')"
-            className={`w-full px-4 py-3 border rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition ${error ? 'border-red-300' : 'border-gray-300'}`}
-            aria-describedby="text-hint"
-            aria-invalid={!!error}
-          />
-          <p id="text-hint" className="mt-1 text-xs text-gray-500">Minimum 3 characters. Be specific about location and issue.</p>
-        </div>
-
-        <div className="grid md:grid-cols-2 gap-6">
-          <div>
-            <label htmlFor="location_area" className="block text-sm font-medium text-gray-700 mb-2">
-              Area / Locality <span className="text-red-500" aria-hidden="true">*</span>
-            </label>
-            <input
-              type="text"
-              id="location_area"
-              name="location_area"
-              required
-              value={formData.location_area}
-              onChange={handleChange}
-              placeholder="e.g., Koramangala, Whitefield, MG Road"
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition"
-            />
-          </div>
-
-          <div>
-            <label htmlFor="department" className="block text-sm font-medium text-gray-700 mb-2">
-              Department <span className="text-red-500" aria-hidden="true">*</span>
-            </label>
-            <select
-              id="department"
-              name="department"
-              required
-              value={formData.department}
-              onChange={handleChange}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition appearance-none bg-white"
-            >
-              {DEPARTMENTS.map(dept => (
-                <option key={dept.code} value={dept.code}>
-                  {dept.code} — {dept.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="bg-gray-50 rounded-lg p-4">
-          <p className="text-sm font-medium text-gray-700 mb-2">Department Guide</p>
-          <div className="space-y-1 text-xs text-gray-600">
-            {DEPARTMENTS.map(dept => (
-              <div key={dept.code} className="flex gap-2">
-                <span className="font-medium text-gray-900 w-20">{dept.code}</span>
-                <span>{dept.description}</span>
+      {/* Footer */}
+      <footer className="bg-navy-900 text-navy-200 py-12 mt-12">
+        <div className="max-w-6xl mx-auto px-4">
+          <div className="grid md:grid-cols-4 gap-8 mb-8">
+            <div>
+              <div className="flex items-center gap-2 text-white font-semibold text-lg mb-4">
+                <Shield className="w-6 h-6 text-saffron-400" aria-hidden="true" />
+                <span>Civic Helpdesk</span>
               </div>
-            ))}
+              <p className="text-sm text-navy-300">AI-Powered Multilingual Civic Helpdesk and Automated Triage System for Bengaluru.</p>
+            </div>
+            <div>
+              <h4 className="text-white font-semibold mb-4">Quick Links</h4>
+              <ul className="space-y-2 text-sm">
+                <li><a href="/" className="hover:text-saffron-400 transition-colors">Report Issue</a></li>
+                <li><a href="/track" className="hover:text-saffron-400 transition-colors">Track Ticket</a></li>
+                <li><a href="/admin" className="hover:text-saffron-400 transition-colors">Admin Portal</a></li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="text-white font-semibold mb-4">Departments</h4>
+              <ul className="space-y-2 text-sm text-navy-300">
+                <li>BBMP - Civic Infrastructure</li>
+                <li>BESCOM - Electricity</li>
+                <li>BWSSB - Water & Sewerage</li>
+                <li>BTP - Traffic Police</li>
+              </ul>
+            </div>
+            <div>
+              <h4 className="text-white font-semibold mb-4">Support</h4>
+              <ul className="space-y-2 text-sm text-navy-300">
+                <li>BBMP Helpline: 1533</li>
+                <li>BESCOM Helpline: 1912</li>
+                <li>BWSSB Helpline: 1916</li>
+                <li>Police Emergency: 100</li>
+              </ul>
+            </div>
+          </div>
+          <div className="border-t border-navy-800 pt-8 text-center text-sm text-navy-400">
+            <p>&copy; 2025 Bengaluru Civic Helpdesk. Built for citizens, by citizens.</p>
           </div>
         </div>
-
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full md:w-auto px-8 py-3 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition flex items-center justify-center gap-2"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-              Submitting...
-            </>
-          ) : (
-            <>
-              <Send className="w-5 h-5" aria-hidden="true" />
-              Submit Complaint
-            </>
-          )}
-        </button>
-      </form>
-
-      {submittedTicket && !loading && !success && (
-        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-center">
-          <p className="text-blue-800 font-medium mb-3">Your complaint has been submitted successfully!</p>
-          <a
-            href={`/track?t=${submittedTicket.ticket_id}`}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white font-medium rounded-lg hover:bg-blue-700 transition"
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            Track This Complaint
-          </a>
-        </div>
-      )}
+      </footer>
     </div>
   );
 }

@@ -93,7 +93,7 @@ export const mockApi = {
 
   /**
    * Submit a new complaint
-   * @param {Object} payload - { text, location_area, department }
+   * @param {Object} payload - { text, location_area, department, selected_language?, input_mode? }
    */
   async submitComplaint(payload) {
     await delay(500);
@@ -106,8 +106,8 @@ export const mockApi = {
       citizen_selected_department: payload.department,
       department: payload.department,
       department_assignment_source: 'Citizen Selected',
-      selected_language: 'English',
-      input_mode: 'text',
+      selected_language: payload.selected_language || 'English',
+      input_mode: payload.input_mode || 'text',
       detected_language: null,
       english_summary: null,
       category: null,
@@ -147,7 +147,12 @@ export const mockApi = {
       err.status = 404;
       throw err;
     }
-    return ticket;
+    // Ensure backward compatibility for legacy tickets
+    return {
+      ...ticket,
+      selected_language: ticket.selected_language ?? 'English',
+      input_mode: ticket.input_mode ?? 'text',
+    };
   },
 
   /**
@@ -175,7 +180,13 @@ export const mockApi = {
       err.status = 401;
       throw err;
     }
-    return getStoredComplaints();
+    const complaints = getStoredComplaints();
+    // Ensure backward compatibility for legacy tickets
+    return complaints.map(ticket => ({
+      ...ticket,
+      selected_language: ticket.selected_language ?? 'English',
+      input_mode: ticket.input_mode ?? 'text',
+    }));
   },
 
   /**
