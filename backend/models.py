@@ -13,6 +13,8 @@ class ComplaintSubmission(BaseModel):
     text: str = Field(min_length=3)
     location_area: str = "Bengaluru"
     department: DepartmentCode = "GENERAL"
+    selected_language: Literal["English", "Kannada", "Hindi"] = "English"
+    input_mode: Literal["text", "voice"] = "text"
 
 
 class Complaint(BaseModel):
@@ -45,6 +47,7 @@ class Complaint(BaseModel):
 
 class ComplaintAccepted(BaseModel):
     accepted: Literal[True] = True
+    acknowledgement: str
     ticket: Complaint
 
 

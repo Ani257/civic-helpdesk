@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException
 
 from backend.database import complaints_col, ensure_indexes, next_ticket_id
+from backend.localization import get_localized_acknowledgement
 from backend.models import Complaint, ComplaintAccepted, ComplaintSubmission
 
 router = APIRouter(prefix="/api/complaints", tags=["Complaints"])
@@ -22,11 +23,16 @@ def submit_complaint(submission: ComplaintSubmission) -> ComplaintAccepted:
         location_area=submission.location_area,
         citizen_selected_department=submission.department,
         department=submission.department,
+        selected_language=submission.selected_language,
+        input_mode=submission.input_mode,
         created_at=now,
         updated_at=now,
     )
     complaints_col.insert_one(ticket.model_dump())
-    return ComplaintAccepted(ticket=ticket)
+    acknowledgement = get_localized_acknowledgement(
+        submission.selected_language, ticket_id, submission.department
+    )
+    return ComplaintAccepted(acknowledgement=acknowledgement, ticket=ticket)
 
 
 @router.get("/{ticket_id}", response_model=Complaint)
