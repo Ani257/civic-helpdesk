@@ -8,12 +8,12 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const config = {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-    ...options,
-  };
+  ...options,
+  headers: {
+    'Content-Type': 'application/json',
+    ...options.headers,
+  },
+};
 
   if (config.body && typeof config.body === 'object') {
     config.body = JSON.stringify(config.body);
@@ -23,9 +23,12 @@ async function request(endpoint, options = {}) {
     const response = await fetch(url, config);
     const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.detail || `HTTP ${response.status}`);
-    }
+  if (!response.ok) {
+    const message = Array.isArray(data.detail)
+      ? data.detail.map((e) => e.msg || JSON.stringify(e)).join(', ')
+      : data.detail || `HTTP ${response.status}`;
+    throw new Error(message);
+  }
 
     return data;
   } catch (error) {

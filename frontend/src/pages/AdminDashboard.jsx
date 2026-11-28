@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Lock, Loader2, AlertCircle, Shield, Eye, EyeOff, Search, Filter, ChevronDown, Clock, CheckCircle2, FileText, MapPin, Building2, User, RefreshCw, LogOut, Globe, Mic, ChevronLeft, ChevronRight } from 'lucide-react';
 import api from '../api';
@@ -63,7 +63,13 @@ export default function AdminDashboard() {
       setLoading(false);
     }
   };
-
+  useEffect(() => {
+    if (isLoggedIn && adminPasscode) {
+      fetchComplaints();
+    } else {
+      setLoading(false);
+    }
+  }, []);
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
