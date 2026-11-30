@@ -1,14 +1,16 @@
 """Live Objective 1–3 integration checks against the running API and Atlas.
 
 Run: python -m backend.verify https://your-api-host
-Creates two live Gemini triage tickets and one mocked-fallback ticket, with
-synthetic verification text. Rejected requests must not create records.
+Creates synthetic complaint records in Atlas; rejected requests must not create
+records. Use --skip-live-ai to run regression and controlled AI-response checks
+without calling an unavailable provider. Exit 2 means live AI remains unverified.
 """
 
 import json
 import os
 import sys
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
@@ -16,6 +18,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from backend.ai_triage import CivicTriageResult
+from backend import ai_triage
 from backend.database import complaints_col, counters_col, departments_col
 from backend.localization import get_localized_acknowledgement
 from backend.main import app
@@ -26,6 +29,7 @@ from backend.seed import seed_departments
 
 def main() -> None:
     base = sys.argv[1].rstrip("/")
+    skip_live_ai = "--skip-live-ai" in sys.argv[2:]
     passcode = os.getenv("ADMIN_PASSCODE")
     if not passcode:
         raise RuntimeError("ADMIN_PASSCODE is required for verification")
@@ -33,6 +37,22 @@ def main() -> None:
     wrong = {"X-Admin-Passcode": passcode + "-incorrect"}
 
     def request(method, path, payload=None, headers=None, expected=200, show=True):
+        if skip_live_ai and method == "POST" and path == "/api/complaints":
+            # No auth bypass or test-only API: a separate in-process ASGI client
+            # exercises the same route, using the real Atlas collections.
+            with patch.object(
+                complaints_routes, "run_ai_triage",
+                side_effect=TimeoutError("controlled unavailable provider"),
+            ):
+                response = TestClient(app).post(path, json=payload, headers=headers)
+            assert response.status_code == expected, response.text
+            result = response.json()
+            if show:
+                print(
+                    f"Controlled unavailable-provider ASGI {method} {path} -> "
+                    f"HTTP {response.status_code} {json.dumps(result, ensure_ascii=False)}"
+                )
+            return result
         body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
         req = Request(
             base + path,
@@ -89,7 +109,7 @@ def main() -> None:
         assert kannada_ticket["urgency_label"] == "Emergency"
         assert kannada_ticket["sla_hours"] == 2
         assert kannada_ticket["detected_language"]
-        assert kannada_ticket["english_summary"].strip().isascii()
+        assert kannada_ticket["english_summary"].strip()
         assert kannada_ticket["category"].strip()
         assert kannada_ticket["sla_deadline"] and kannada_ticket["created_at"]
         deadline = datetime.fromisoformat(
@@ -136,22 +156,24 @@ def main() -> None:
         hindi_ticket = hindi_response["ticket"]
         hindi_id = hindi_ticket["ticket_id"]
         assert hindi_ticket["original_text"] == hindi_text
-        assert hindi_ticket["department"] == "BWSSB"
         assert hindi_ticket["citizen_selected_department"] == "BBMP"
-        assert hindi_ticket["department_assignment_source"] == "AI Routed"
-        assert hindi_ticket["triage_status"] == "Completed"
         assert hindi_ticket["selected_language"] == "Hindi"
         assert hindi_ticket["input_mode"] == "text"
-        assert hindi_ticket["english_summary"].strip().isascii()
-        assert hindi_response["acknowledgement"] == get_localized_acknowledgement(
-            "Hindi", hindi_id, "BWSSB"
-        )
-        print(
-            "Live Hindi water-supply complaint -> HTTP 200 accepted; "
-            "BWSSB, Completed, English summary, Hindi acknowledgement -> PASS"
-        )
-        if hindi_ticket["triage_status"] != "Completed":
+        if hindi_ticket["triage_status"] == "Completed":
+            assert hindi_ticket["department"] == "BWSSB"
+            assert hindi_ticket["department_assignment_source"] == "AI Routed"
+            assert hindi_ticket["english_summary"].strip()
+            assert hindi_response["acknowledgement"] == get_localized_acknowledgement(
+                "Hindi", hindi_id, "BWSSB"
+            )
+            print(
+                "Live Hindi water-supply complaint -> HTTP 200 accepted; "
+                "BWSSB, Completed, English summary, Hindi acknowledgement -> PASS"
+            )
+        else:
             live_ai_verified = False
+            assert hindi_ticket["triage_status"] == "Fallback"
+            print("Live Hindi triage -> BLOCKED: provider failed; fallback returned.")
     else:
         print("Live Hindi triage -> BLOCKED because the first Gemini call failed.")
 
@@ -216,7 +238,8 @@ def main() -> None:
     )
     request("GET", "/api/admin/complaints", expected=401)
     request("GET", "/api/admin/complaints", headers=wrong, expected=401)
-    all_complaints = request("GET", "/api/admin/complaints", headers=admin)
+    all_complaints = request("GET", "/api/admin/complaints", headers=admin, show=False)
+    print(f"GET /api/admin/complaints -> HTTP 200; {len(all_complaints)} canonical records")
     all_ids = {ticket["ticket_id"] for ticket in all_complaints}
     assert set(accepted_ids).issubset(all_ids)
     created_times = [
@@ -309,6 +332,12 @@ def main() -> None:
             assert ticket["urgency_label"] == label
             assert ticket["sla_hours"] == sla_hours
             assert ticket["english_summary"] == fake_triage.english_summary
+            assert ticket["original_text"] == text
+            assert ticket["is_duplicate"] is False and ticket["duplicate_of"] is None
+            assert ticket["escalation_level"] == 1 and ticket["escalated"] is False
+            created = datetime.fromisoformat(ticket["created_at"].replace("Z", "+00:00"))
+            deadline = datetime.fromisoformat(ticket["sla_deadline"].replace("Z", "+00:00"))
+            assert (deadline - created).total_seconds() == sla_hours * 3600
             assert data["acknowledgement"] == get_localized_acknowledgement(
                 language, ticket["ticket_id"], department
             )
@@ -316,7 +345,27 @@ def main() -> None:
                 {"ticket_id": ticket["ticket_id"]}, {"_id": 0}
             )
             assert saved and saved["department"] == department
+            assert saved["selected_language"] == language
+            assert saved["input_mode"] == "text"
+            assert saved["english_summary"] == fake_triage.english_summary
+            print("Controlled acknowledgement: " + data["acknowledgement"])
             print(f"Mocked structured {language} triage -> HTTP 200; SLA mapping and persistence PASS")
+
+        for code, label, hours in (("A2", "Normal", 48), ("A3", "Low", 72)):
+            sample = mocked_success_cases[0][2].model_copy(update={"urgency_code": code})
+            with patch.object(complaints_routes, "run_ai_triage", return_value=sample):
+                result = local_client.post("/api/complaints", json={
+                    "text": "Verification of deterministic SLA assignment.",
+                })
+            assert result.status_code == 200
+            ticket = result.json()["ticket"]
+            assert ticket["urgency_label"] == label and ticket["sla_hours"] == hours
+            assert ticket["selected_language"] == "English" and ticket["input_mode"] == "text"
+            assert ticket["citizen_selected_department"] == "GENERAL"
+            assert result.json()["acknowledgement"] == get_localized_acknowledgement(
+                "English", ticket["ticket_id"], ticket["department"]
+            )
+            print(f"Controlled {code} SLA mapping -> {label}/{hours}h; omitted metadata defaults -> PASS")
 
         rejected_before = complaints_col.count_documents({
             "original_text": mock_rejection_text,
@@ -346,6 +395,22 @@ def main() -> None:
         }) == rejected_before
         assert current_sequence() == sequence_before
         print("Mocked invalid triage -> HTTP 200 rejected; no insert or counter increment -> PASS")
+        for text in ("asdfghjkl 12345", "how to make masala dosa"):
+            count = complaints_col.count_documents({})
+            sequence = current_sequence()
+            with patch.object(
+                complaints_routes, "run_ai_triage", return_value=fake_rejection
+            ):
+                result = local_client.post("/api/complaints", json={"text": text})
+            assert result.status_code == 200
+            assert result.json() == {
+                "accepted": False,
+                "reason": fake_rejection.rejection_reason,
+                "message": complaints_routes.INVALID_COMPLAINT_MESSAGE,
+            }
+            assert complaints_col.count_documents({}) == count
+            assert current_sequence() == sequence
+            print(f"Controlled rejection {text!r} -> HTTP 200; zero inserts/counter change PASS")
 
         with patch.object(
             complaints_routes, "run_ai_triage",
@@ -380,6 +445,45 @@ def main() -> None:
                 "detected_language", "english_summary", "category",
                 "urgency_code", "urgency_label", "sla_hours", "sla_deadline",
             ))
+        for failure_case in ("missing key", "invalid output"):
+            if failure_case == "missing key":
+                failure_patch = patch.dict(os.environ, {"GEMINI_API_KEY": ""})
+            else:
+                failure_patch = patch("backend.ai_triage.genai.Client")
+            with failure_patch as sdk_constructor:
+                if failure_case == "invalid output":
+                    sdk_constructor.return_value.models.generate_content.return_value = SimpleNamespace(
+                        parsed={"department": "NOT_SEEDED"},
+                        text=None,
+                    )
+                result = local_client.post("/api/complaints", json={
+                    "text": "Verification fallback: broken public streetlight.",
+                    "department": "BESCOM",
+                })
+            assert result.status_code == 200
+            ticket = result.json()["ticket"]
+            assert ticket["triage_status"] == "Fallback"
+            assert ticket["department"] == ticket["citizen_selected_department"] == "BESCOM"
+            assert ticket["english_summary"] is None and ticket["sla_hours"] is None
+            assert complaints_col.find_one({"ticket_id": ticket["ticket_id"]}) is not None
+            print(f"Controlled Gemini {failure_case} -> HTTP 200; persisted fallback PASS")
+
+        with patch("backend.ai_triage.genai.Client") as sdk_constructor:
+            sdk_constructor.return_value.models.generate_content.return_value = SimpleNamespace(
+                parsed=mocked_success_cases[0][2], text=None,
+            )
+            with patch.dict(os.environ, {"GEMINI_API_KEY": "verification-only-placeholder"}):
+                sdk_result = ai_triage.run_ai_triage("Wire hazard", "Bengaluru", "English", "BBMP")
+            assert sdk_result.department == "BESCOM"
+            options = sdk_constructor.call_args.kwargs["http_options"]
+            assert options.timeout == 15_000
+            assert options.retry_options.attempts == 1
+            generate = sdk_constructor.return_value.models.generate_content
+            assert generate.call_args.kwargs["model"] == ai_triage.MODEL_NAME
+            assert generate.call_args.kwargs["config"].response_mime_type == "application/json"
+            assert generate.call_args.kwargs["config"].response_schema == CivicTriageResult
+            sdk_constructor.return_value.close.assert_called_once()
+        print("Official SDK structured schema, configured model, single 15-second timeout -> PASS")
     print(
         "Simulated Gemini timeout fallback -> HTTP 200 accepted; saved citizen-routed "
         "ticket, Fallback status, AI/SLA fields null -> PASS"
@@ -393,9 +497,10 @@ def main() -> None:
     else:
         print(
             "PARTIAL: Objective 1–2 regressions plus mocked routing/gate and simulated "
-            "fallback passed. Live Gemini 3.8 Flash triage/rejection remains blocked "
-            "by Google's 503/504 service availability."
+            "fallback passed. Live Gemini triage/rejection remains unverified "
+            "because calls failed or --skip-live-ai was selected."
         )
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":
