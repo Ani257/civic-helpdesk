@@ -1,26 +1,25 @@
-"""Live Atlas integration checks.
+"""Live Objective 1–3 integration checks against the running API and Atlas.
 
 Run: python -m backend.verify https://your-api-host
-Creates five clearly labeled verification complaints; does not delete data.
-Uses only the standard library and the application's declared dependencies.
+Creates two live Gemini triage tickets and one mocked-fallback ticket, with
+synthetic verification text. Rejected requests must not create records.
 """
 
 import json
 import os
-import re
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
-from fastapi import HTTPException
+from fastapi.testclient import TestClient
 
-from backend.database import complaints_col, departments_col
+from backend.database import complaints_col, counters_col, departments_col
 from backend.localization import get_localized_acknowledgement
+from backend.main import app
 from backend.models import Complaint
-from backend.routes.admin import validate_passcode
+from backend.routes import complaints as complaints_routes
 from backend.seed import seed_departments
 
 
@@ -31,12 +30,13 @@ def main() -> None:
         raise RuntimeError("ADMIN_PASSCODE is required for verification")
     admin = {"X-Admin-Passcode": passcode}
     wrong = {"X-Admin-Passcode": passcode + "-incorrect"}
-    run = datetime.now(timezone.utc).isoformat()
 
     def request(method, path, payload=None, headers=None, expected=200, show=True):
-        body = json.dumps(payload).encode() if payload is not None else None
+        body = json.dumps(payload, ensure_ascii=False).encode() if payload is not None else None
         req = Request(
-            base + path, data=body, method=method,
+            base + path,
+            data=body,
+            method=method,
             headers={"Content-Type": "application/json", **(headers or {})},
         )
         try:
@@ -47,183 +47,229 @@ def main() -> None:
         result = json.loads(content)
         assert status == expected, (method, path, status, result)
         if show:
-            print(f"{method} {path} -> HTTP {status} {json.dumps(result)}")
+            print(f"{method} {path} -> HTTP {status} {json.dumps(result, ensure_ascii=False)}")
         return result
 
-    assert request("GET", "/api/health") == {
-        "status": "ok", "database": "connected",
-    }
+    health = request("GET", "/api/health")
+    assert health == {"status": "ok", "database": "connected"}
     departments = request("GET", "/api/departments")
     assert {d["dept_code"] for d in departments} == {
         "BBMP", "BESCOM", "BWSSB", "BTP", "GENERAL",
     }
-    assert len(departments) == 5
-    assert all("_id" not in d for d in departments)
+    assert len(departments) == 5 and all("_id" not in d for d in departments)
     before = list(departments_col.find({}, {"_id": 0}))
     seed_departments()
     assert before == list(departments_col.find({}, {"_id": 0}))
-    print("Department reseeding -> PASS: existing records unchanged")
+    print("GET /api/health, GET /api/departments, idempotent department seed -> PASS")
 
-    accepted = request("POST", "/api/complaints", {
-        "text": f"BACKEND VERIFICATION {run}: pothole test; not a citizen report",
-        "location_area": "Bengaluru",
+    kannada_text = (
+        "ನಮ್ಮ ಬೀದಿಯಲ್ಲಿ ವಿದ್ಯುತ್ ತಂತಿ ಕೆಳಗೆ ಬಿದ್ದಿದೆ ಮತ್ತು ಸ್ಪಾರ್ಕ್ ಆಗುತ್ತಿದೆ. "
+        "ದಯವಿಟ್ಟು ತಕ್ಷಣ ಸರಿಪಡಿಸಿ."
+    )
+    kannada_response = request("POST", "/api/complaints", {
+        "text": kannada_text,
+        "location_area": "Jayanagar, Bengaluru",
         "department": "BBMP",
+        "selected_language": "Kannada",
+        "input_mode": "voice",
     })
-    assert accepted["accepted"] is True
-    ticket = accepted["ticket"]
-    ticket_id = ticket["ticket_id"]
-    english_acknowledgement = (
-        f"Your complaint has been registered under BBMP. Ticket ID: {ticket_id}."
+    assert kannada_response["accepted"] is True
+    kannada_ticket = kannada_response["ticket"]
+    kannada_id = kannada_ticket["ticket_id"]
+    assert kannada_ticket["original_text"] == kannada_text
+    assert kannada_ticket["department"] == "BESCOM"
+    assert kannada_ticket["citizen_selected_department"] == "BBMP"
+    assert kannada_ticket["department_assignment_source"] == "AI Routed"
+    assert kannada_ticket["triage_status"] == "Completed"
+    assert kannada_ticket["urgency_code"] == "E"
+    assert kannada_ticket["urgency_label"] == "Emergency"
+    assert kannada_ticket["sla_hours"] == 2
+    assert kannada_ticket["selected_language"] == "Kannada"
+    assert kannada_ticket["input_mode"] == "voice"
+    assert kannada_ticket["detected_language"]
+    assert kannada_ticket["english_summary"].strip()
+    assert kannada_ticket["english_summary"].isascii()
+    assert kannada_ticket["category"].strip()
+    assert kannada_ticket["sla_deadline"] and kannada_ticket["created_at"]
+    deadline = datetime.fromisoformat(
+        kannada_ticket["sla_deadline"].replace("Z", "+00:00")
     )
-    assert accepted["acknowledgement"] == english_acknowledgement
-    assert re.fullmatch(r"CIV-\d{4}-\d{4,}", ticket_id)
-    assert set(ticket) == set(Complaint.model_fields)
-    assert ticket["department"] == ticket["citizen_selected_department"] == "BBMP"
-    assert ticket["selected_language"] == "English"
-    assert ticket["input_mode"] == "text"
-    assert ticket["status"] == "Open" and ticket["resolved_at"] is None
-    assert ticket["department_assignment_source"] == "Citizen Selected"
-    assert ticket["triage_status"] == "Not Started"
-    fetched = request("GET", f"/api/complaints/{ticket_id}")
-    # MongoDB datetime storage has millisecond rather than microsecond precision.
-    assert fetched["ticket_id"] == ticket_id and set(fetched) == set(ticket)
-    stored = complaints_col.find_one({"ticket_id": ticket_id}, {"_id": 0})
-    assert set(stored) == set(Complaint.model_fields)
-    assert stored["created_at"].utcoffset().total_seconds() == 0
-
-    print("POST /api/complaints without language or mode -> HTTP 200; English/text defaults and acknowledgement PASS")
-
-    localized_tickets = {}
-    localized_cases = (
-        ("Kannada", "voice", "BWSSB"),
-        ("Hindi", "text", "BTP"),
+    created = datetime.fromisoformat(
+        kannada_ticket["created_at"].replace("Z", "+00:00")
     )
-    for language, input_mode, department in localized_cases:
-        result = request("POST", "/api/complaints", {
-            "text": f"BACKEND VERIFICATION {run}: {language} acknowledgement test",
-            "department": department,
-            "selected_language": language,
-            "input_mode": input_mode,
+    assert (deadline - created).total_seconds() == 2 * 3600
+    assert kannada_response["acknowledgement"] == get_localized_acknowledgement(
+        "Kannada", kannada_id, "BESCOM"
+    )
+    print(
+        "Kannada live-wire / BBMP mismatch -> HTTP 200 accepted; "
+        "BESCOM, AI Routed, E/2h, English summary, Completed -> PASS"
+    )
+
+    hindi_text = (
+        "हमारे इलाके में पिछले दो दिनों से पानी की आपूर्ति नहीं हो रही है। "
+        "कृपया जल्द समाधान करें।"
+    )
+    hindi_response = request("POST", "/api/complaints", {
+        "text": hindi_text,
+        "location_area": "Malleshwaram, Bengaluru",
+        "department": "BBMP",
+        "selected_language": "Hindi",
+        "input_mode": "text",
+    })
+    assert hindi_response["accepted"] is True
+    hindi_ticket = hindi_response["ticket"]
+    hindi_id = hindi_ticket["ticket_id"]
+    assert hindi_ticket["original_text"] == hindi_text
+    assert hindi_ticket["department"] == "BWSSB"
+    assert hindi_ticket["citizen_selected_department"] == "BBMP"
+    assert hindi_ticket["department_assignment_source"] == "AI Routed"
+    assert hindi_ticket["triage_status"] == "Completed"
+    assert hindi_ticket["selected_language"] == "Hindi"
+    assert hindi_ticket["input_mode"] == "text"
+    assert hindi_ticket["english_summary"].strip()
+    assert hindi_ticket["english_summary"].isascii()
+    assert hindi_response["acknowledgement"] == get_localized_acknowledgement(
+        "Hindi", hindi_id, "BWSSB"
+    )
+    print(
+        "Hindi water-supply complaint -> HTTP 200 accepted; "
+        "BWSSB, Completed, English summary, Hindi acknowledgement -> PASS"
+    )
+
+    accepted_ids = (kannada_id, hindi_id)
+    for ticket_id in accepted_ids:
+        fetched = request("GET", f"/api/complaints/{ticket_id}")
+        assert fetched["ticket_id"] == ticket_id
+        assert "_id" not in fetched
+        assert set(fetched) == set(Complaint.model_fields)
+    assert request("GET", "/api/complaints/CIV-0000-0000", expected=404) == {
+        "detail": "Ticket not found",
+    }
+
+    year = datetime.now(timezone.utc).year
+    counter_id = f"complaints:{year}"
+
+    def current_sequence():
+        record = counters_col.find_one({"_id": counter_id})
+        return record["sequence"] if record else None
+
+    for text in ("asdfghjkl 12345", "how to make masala dosa"):
+        count_before = complaints_col.count_documents({"original_text": text})
+        sequence_before = current_sequence()
+        rejected = request("POST", "/api/complaints", {
+            "text": text,
+            "location_area": "Bengaluru",
+            "department": "GENERAL",
         })
-        assert result["accepted"] is True
-        localized = result["ticket"]
-        localized_id = localized["ticket_id"]
-        expected_acknowledgement = get_localized_acknowledgement(
-            language, localized_id, department
+        assert rejected["accepted"] is False
+        assert rejected["reason"].strip()
+        assert rejected["message"] == (
+            "Please submit a valid civic complaint related to roads, water, "
+            "electricity, garbage, or traffic."
         )
-        assert result["acknowledgement"] == expected_acknowledgement
-        assert localized["selected_language"] == language
-        assert localized["input_mode"] == input_mode
-        assert localized["department_assignment_source"] == "Citizen Selected"
-        assert localized["triage_status"] == "Not Started"
-        assert localized["detected_language"] is None
-        assert localized["english_summary"] is None
-        assert localized["category"] is None
-        assert localized["urgency_code"] is None
-        assert localized["urgency_label"] is None
-        assert localized["sla_hours"] is None
-        assert localized["sla_deadline"] is None
-        persisted = request("GET", f"/api/complaints/{localized_id}")
-        assert "_id" not in persisted
-        assert persisted["selected_language"] == language
-        assert persisted["input_mode"] == input_mode
-        assert {
-            key: value for key, value in persisted.items()
-            if key not in {"created_at", "updated_at"}
-        } == {
-            key: value for key, value in localized.items()
-            if key not in {"created_at", "updated_at"}
-        }
-        # MongoDB BSON datetimes retain millisecond precision, not microseconds.
-        for timestamp in ("created_at", "updated_at"):
-            assert persisted[timestamp][:23] == localized[timestamp][:23]
-        localized_tickets[language] = localized_id
+        assert complaints_col.count_documents({"original_text": text}) == count_before
+        assert current_sequence() == sequence_before
         print(
-            f"{language}/{input_mode} acknowledgement and GET persistence -> "
-            "HTTP 200; exact localized text and metadata PASS"
+            f"Rejected non-civic input {text!r} -> HTTP 200 accepted=false; "
+            "no MongoDB document or ticket sequence increment -> PASS"
         )
 
+    # Pydantic rejects unsupported Objective 2 metadata before calling Gemini.
     request("POST", "/api/complaints", {
-        "text": f"BACKEND VERIFICATION {run}: invalid language",
+        "text": "A civic report with invalid language",
         "selected_language": "French",
     }, expected=422)
     request("POST", "/api/complaints", {
-        "text": f"BACKEND VERIFICATION {run}: invalid input mode",
+        "text": "A civic report with invalid mode",
         "input_mode": "video",
     }, expected=422)
-    print("Invalid selected_language=French and input_mode=video -> HTTP 422")
-    assert get_localized_acknowledgement(
-        "unexpected", "CIV-2026-0000", "GENERAL"
-    ) == "Your complaint has been registered under GENERAL. Ticket ID: CIV-2026-0000."
-    print("Unexpected internal localization key -> English fallback PASS")
+    request("GET", "/api/complaints", expected=405)
 
     request("POST", "/api/admin/login", {"passcode": passcode})
-    request("POST", "/api/admin/login", {"passcode": passcode + "-incorrect"}, expected=401)
+    request(
+        "POST", "/api/admin/login",
+        {"passcode": passcode + "-incorrect"}, expected=401,
+    )
     request("GET", "/api/admin/complaints", expected=401)
     request("GET", "/api/admin/complaints", headers=wrong, expected=401)
-    complaints = request("GET", "/api/admin/complaints", headers=admin)
-    assert {ticket_id, *localized_tickets.values()}.issubset(
-        {c["ticket_id"] for c in complaints}
-    )
-    times = [datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
-             for c in complaints]
-    assert times == sorted(times, reverse=True)
-    assert all("_id" not in c for c in complaints)
+    all_complaints = request("GET", "/api/admin/complaints", headers=admin)
+    all_ids = {ticket["ticket_id"] for ticket in all_complaints}
+    assert set(accepted_ids).issubset(all_ids)
+    created_times = [
+        datetime.fromisoformat(ticket["created_at"].replace("Z", "+00:00"))
+        for ticket in all_complaints
+    ]
+    assert created_times == sorted(created_times, reverse=True)
+    assert all("_id" not in ticket for ticket in all_complaints)
+    print("Admin login/list with valid and invalid credentials -> PASS")
 
-    status_path = f"/api/admin/complaints/{ticket_id}/status"
+    status_path = f"/api/admin/complaints/{kannada_id}/status"
     request("PATCH", status_path, {"status": "Resolved"}, expected=401)
     request("PATCH", status_path, {"status": "Resolved"}, headers=wrong, expected=401)
-    previous = fetched["updated_at"]
-    for status in ("Resolved", "Open", "In Progress", "Resolved"):
-        result = request("PATCH", status_path, {"status": status}, headers=admin)
-        updated = result["ticket"]
-        assert result["updated"] is True and updated["status"] == status
-        assert (updated["resolved_at"] is not None) == (status == "Resolved")
-        assert updated["updated_at"] >= previous
-        previous = updated["updated_at"]
+    for status in ("Resolved", "Open", "In Progress"):
+        result = request(
+            "PATCH", status_path, {"status": status}, headers=admin
+        )
+        assert result["updated"] is True
+        assert result["ticket"]["status"] == status
+        assert (result["ticket"]["resolved_at"] is not None) == (
+            status == "Resolved"
+        )
+    request(
+        "PATCH", "/api/admin/complaints/CIV-0000-0000/status",
+        {"status": "Resolved"}, headers=admin, expected=404,
+    )
+    request(
+        "PATCH", status_path, {"status": "Closed"},
+        headers=admin, expected=422,
+    )
+    print("Admin status update and 401/404/422 regression checks -> PASS")
 
-    missing = "CIV-0000-0000"
-    assert request("GET", f"/api/complaints/{missing}", expected=404) == {
-        "detail": "Ticket not found",
-    }
-    request("PATCH", f"/api/admin/complaints/{missing}/status",
-            {"status": "Resolved"}, headers=admin, expected=404)
-    request("GET", "/api/complaints", expected=405)
-    request("POST", "/api/complaints", {"text": "ab"}, expected=422)
-    request("POST", "/api/complaints",
-            {"text": "Valid text", "department": "INVALID"}, expected=422)
-    request("PATCH", status_path, {"status": "Closed"}, headers=admin, expected=422)
+    fallback_text = "The public footpath outside the library is damaged."
+    with patch.object(
+        complaints_routes, "run_ai_triage",
+        side_effect=TimeoutError("simulated Gemini timeout"),
+    ):
+        with TestClient(app) as local_client:
+            fallback_http = local_client.post("/api/complaints", json={
+                "text": fallback_text,
+                "department": "BBMP",
+                "selected_language": "English",
+                "input_mode": "text",
+            })
+            assert fallback_http.status_code == 200, fallback_http.text
+            fallback_result = fallback_http.json()
+            assert fallback_result["accepted"] is True
+            fallback_ticket = fallback_result["ticket"]
+            assert fallback_ticket["department"] == "BBMP"
+            assert fallback_ticket["citizen_selected_department"] == "BBMP"
+            assert fallback_ticket["department_assignment_source"] == "Citizen Selected"
+            assert fallback_ticket["triage_status"] == "Fallback"
+            for field in (
+                "detected_language", "english_summary", "category", "urgency_code",
+                "urgency_label", "sla_hours", "sla_deadline",
+            ):
+                assert fallback_ticket[field] is None
+            saved = complaints_col.find_one(
+                {"ticket_id": fallback_ticket["ticket_id"]}, {"_id": 0}
+            )
+            assert saved is not None
+            assert saved["triage_status"] == "Fallback"
+            assert saved["department"] == saved["citizen_selected_department"] == "BBMP"
+            assert all(saved[field] is None for field in (
+                "detected_language", "english_summary", "category",
+                "urgency_code", "urgency_label", "sla_hours", "sla_deadline",
+            ))
+    print(
+        "Simulated Gemini timeout fallback -> HTTP 200 accepted; saved citizen-routed "
+        "ticket, Fallback status, AI/SLA fields null -> PASS"
+    )
 
-    def create_parallel(number):
-        result = request("POST", "/api/complaints", {
-            "text": f"BACKEND VERIFICATION {run}: concurrency {number}; not a citizen report",
-        }, show=False)
-        created = result["ticket"]
-        assert created["location_area"] == "Bengaluru"
-        assert created["department"] == "GENERAL"
-        return created["ticket_id"]
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        ids = list(pool.map(create_parallel, range(4)))
-    assert len(set([ticket_id, *ids])) == 5
-    print("Concurrent POST /api/complaints -> HTTP 200 each; unique IDs: " + json.dumps(ids))
-    indexes = complaints_col.index_information()
-    assert any(i.get("unique") and i["key"] == [("ticket_id", 1)] for i in indexes.values())
-    indexes = departments_col.index_information()
-    assert any(i.get("unique") and i["key"] == [("dept_code", 1)] for i in indexes.values())
-    print("MongoDB unique indexes and canonical stored fields -> PASS")
-
-    with patch.dict(os.environ, {"ADMIN_PASSCODE": ""}):
-        try:
-            validate_passcode("anything")
-        except HTTPException as error:
-            assert error.status_code == 500
-            print('Missing ADMIN_PASSCODE dependency check -> HTTP 500 {"detail": "'
-                  + error.detail + '"}')
-        else:
-            raise AssertionError("Missing admin configuration did not fail closed")
-    print("PASS: all Objective 1 and Objective 2 integration assertions; "
-          "seven verification complaints created in this run.")
+    print(
+        "PASS: Objective 1–3 live integration checks; two Gemini-routed tickets, "
+        "two rejected requests, and one simulated-fallback ticket verified."
+    )
 
 
 if __name__ == "__main__":

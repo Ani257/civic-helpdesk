@@ -51,6 +51,12 @@ class ComplaintAccepted(BaseModel):
     ticket: Complaint
 
 
+class ComplaintRejected(BaseModel):
+    accepted: Literal[False] = False
+    reason: str
+    message: str
+
+
 class StatusUpdate(BaseModel):
     status: ComplaintStatus
 
