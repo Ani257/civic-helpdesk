@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from backend.seed import DEPARTMENTS
 
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 SEEDED_DEPARTMENT_CODES = tuple(department[0] for department in DEPARTMENTS)
 DepartmentCode = Literal.__getitem__(SEEDED_DEPARTMENT_CODES)
 
@@ -34,10 +34,17 @@ class CivicTriageResult(BaseModel):
     @model_validator(mode="after")
     def validate_classification(self):
         if self.is_valid_civic_complaint:
-            if not all(value.strip() for value in (
-                self.detected_language, self.english_summary, self.category
-            )):
-                raise ValueError("Accepted triage requires language, summary and category")
+            if not all(
+                value.strip()
+                for value in (
+                    self.detected_language,
+                    self.english_summary,
+                    self.category,
+                )
+            ):
+                raise ValueError(
+                    "Accepted triage requires language, summary and category"
+                )
         elif not self.rejection_reason or not self.rejection_reason.strip():
             raise ValueError("Rejected triage requires a reason")
         return self
