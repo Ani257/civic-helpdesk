@@ -9,7 +9,7 @@ without calling an unavailable provider. Exit 2 means live AI remains unverified
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -19,10 +19,17 @@ from fastapi.testclient import TestClient
 
 from backend.ai_triage import CivicTriageResult
 from backend import ai_triage
-from backend.database import complaints_col, counters_col, departments_col
+from backend.database import (
+    complaints_col,
+    counters_col,
+    database,
+    departments_col,
+    next_ticket_id,
+)
 from backend.localization import get_localized_acknowledgement
 from backend.main import app
 from backend.models import Complaint
+from backend.operations import get_department_workload, workload_status
 from backend.routes import complaints as complaints_routes
 from backend.seed import seed_departments
 
@@ -189,12 +196,229 @@ def main() -> None:
         "detail": "Ticket not found",
     }
 
+    duplicate_run_marker = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+    duplicate_area = f"O4-{duplicate_run_marker} Jayanagar 5th Cross"
+    duplicate_first_text = (
+        f"Verification {duplicate_run_marker}: a deep pothole near the library "
+        "is damaging tires."
+    )
+    duplicate_second_text = (
+        f"Verification {duplicate_run_marker}: deep pothole near the library "
+        "is damaging vehicle tires."
+    )
+    duplicate_first = request("POST", "/api/complaints", {
+        "text": duplicate_first_text,
+        "location_area": duplicate_area,
+        "department": "BBMP",
+    })
+    assert duplicate_first["accepted"] is True
+    duplicate_parent_id = duplicate_first["ticket"]["ticket_id"]
+    assert duplicate_first["ticket"]["is_duplicate"] is False
+    duplicate_second = request("POST", "/api/complaints", {
+        "text": duplicate_second_text,
+        "location_area": f"  o4-{duplicate_run_marker.lower()} jayanagar 5th cross ",
+        "department": "BBMP",
+    })
+    assert duplicate_second["accepted"] is True
+    duplicate_child_id = duplicate_second["ticket"]["ticket_id"]
+    assert duplicate_second["ticket"]["is_duplicate"] is True
+    assert duplicate_second["ticket"]["duplicate_of"] == duplicate_parent_id
+    print(
+        "Similar same-area complaints -> HTTP 200; second ticket linked to first -> PASS"
+    )
+
+    workload_before = request("GET", "/api/departments")
+    assert {item["dept_code"] for item in workload_before} == {
+        "BBMP", "BESCOM", "BWSSB", "BTP", "GENERAL",
+    }
+    bbmp_before = next(item for item in workload_before if item["dept_code"] == "BBMP")
+    assert bbmp_before["active_tickets"] > 0
+    for item in workload_before:
+        live = get_department_workload(database, item["dept_code"])
+        assert item["active_tickets"] == live["active_tickets"]
+        assert item["avg_resolution_hours"] == live["avg_resolution_hours"]
+        assert item["workload_percentage"] == live["workload_percentage"]
+        assert item["load_status"] == live["load_status"]
+        expected_percentage = (
+            round(item["active_tickets"] / item["max_capacity"] * 100, 1)
+            if item["max_capacity"] > 0 else 0.0
+        )
+        assert item["workload_percentage"] == expected_percentage
+        assert item["load_status"] == (
+            "Normal" if expected_percentage < 70.0
+            else "High" if expected_percentage < 100.0
+            else "Overloaded"
+        )
+    assert [workload_status(value) for value in (69.9, 70.0, 99.9, 100.0)] == [
+        "Normal", "High", "High", "Overloaded",
+    ]
+    print("Department load-status boundaries at 70% and 100% -> PASS")
+    active_before_resolution = complaints_col.count_documents({
+        "department": "BBMP",
+        "status": {"$in": ["Open", "In Progress"]},
+    })
+    request(
+        "PATCH", f"/api/admin/complaints/{duplicate_child_id}/status",
+        {"status": "Resolved"}, headers=admin,
+    )
+    active_after_resolution = complaints_col.count_documents({
+        "department": "BBMP",
+        "status": {"$in": ["Open", "In Progress"]},
+    })
+    assert active_after_resolution == active_before_resolution - 1
+    bbmp_after = next(
+        item for item in request("GET", "/api/departments")
+        if item["dept_code"] == "BBMP"
+    )
+    assert bbmp_after["active_tickets"] == bbmp_before["active_tickets"] - 1
+    print("Live department counts/averages/load fields and resolve decrement -> PASS")
+
     year = datetime.now(timezone.utc).year
     counter_id = f"complaints:{year}"
 
     def current_sequence():
         record = counters_col.find_one({"_id": counter_id})
         return record["sequence"] if record else None
+
+    def insert_operations_ticket(
+        label: str,
+        *,
+        deadline: datetime | None = None,
+        sla_hours: int | None = None,
+        status: str = "Open",
+        escalation_level: int = 1,
+    ) -> str:
+        now = datetime.now(timezone.utc)
+        created_at = now - timedelta(hours=4)
+        ticket = Complaint(
+            ticket_id=next_ticket_id(),
+            original_text=f"OBJECTIVE 4 VERIFICATION: {label}",
+            location_area=f"Verification Area {label}",
+            citizen_selected_department="GENERAL",
+            department="GENERAL",
+            department_assignment_source="AI Routed",
+            detected_language="English",
+            english_summary=f"Verification report {label}.",
+            category="Verification Issue",
+            urgency_code="A1" if sla_hours else None,
+            urgency_label="Urgent" if sla_hours else None,
+            sla_hours=sla_hours,
+            sla_deadline=deadline,
+            triage_status="Completed",
+            status=status,
+            escalation_level=escalation_level,
+            assigned_officer_role={
+                1: "Junior Engineer (JE)",
+                2: "Assistant Executive Engineer (AEE)",
+                3: "Executive Engineer (EE)",
+            }[escalation_level],
+            escalated=escalation_level > 1,
+            created_at=created_at,
+            updated_at=created_at,
+            resolved_at=now if status == "Resolved" else None,
+        )
+        complaints_col.insert_one(ticket.model_dump())
+        return ticket.ticket_id
+
+    deadline = datetime.now(timezone.utc) - timedelta(hours=1)
+    automatic_id = insert_operations_ticket(
+        "automatic two-tier escalation", deadline=deadline, sla_hours=2
+    )
+    request("POST", "/api/admin/escalations/run", expected=401)
+    request(
+        "POST", "/api/admin/escalations/run", headers=wrong, expected=401
+    )
+    run_result = request(
+        "POST", "/api/admin/escalations/run", headers=admin
+    )
+    assert run_result["checked"] >= 1
+    assert run_result["escalated_count"] >= 1
+    assert automatic_id in run_result["escalated_ticket_ids"]
+    automatic_doc = complaints_col.find_one({"ticket_id": automatic_id}, {"_id": 0})
+    assert automatic_doc["escalation_level"] == 2
+    assert automatic_doc["assigned_officer_role"] == "Assistant Executive Engineer (AEE)"
+    assert automatic_doc["escalated"] is True
+    complaints_col.update_one(
+        {"ticket_id": automatic_id},
+        {"$set": {"sla_deadline": datetime.now(timezone.utc) - timedelta(hours=4)}},
+    )
+    second_run = request(
+        "POST", "/api/admin/escalations/run", headers=admin
+    )
+    assert automatic_id in second_run["escalated_ticket_ids"]
+    automatic_doc = complaints_col.find_one({"ticket_id": automatic_id}, {"_id": 0})
+    assert automatic_doc["escalation_level"] == 3
+    assert automatic_doc["assigned_officer_role"] == "Executive Engineer (EE)"
+    assert automatic_doc["escalated"] is True
+    null_sla_id = insert_operations_ticket(
+        "null SLA default escalation",
+        deadline=datetime.now(timezone.utc) - timedelta(hours=25),
+        sla_hours=None,
+    )
+    no_downgrade_id = insert_operations_ticket(
+        "never downgrade existing Level 3",
+        deadline=datetime.now(timezone.utc) - timedelta(hours=1),
+        sla_hours=2,
+        escalation_level=3,
+    )
+    third_run = request("POST", "/api/admin/escalations/run", headers=admin)
+    assert null_sla_id in third_run["escalated_ticket_ids"]
+    null_sla_doc = complaints_col.find_one({"ticket_id": null_sla_id}, {"_id": 0})
+    assert null_sla_doc["escalation_level"] == 3
+    still_level3 = complaints_col.find_one({"ticket_id": no_downgrade_id}, {"_id": 0})
+    assert still_level3["escalation_level"] == 3
+    assert still_level3["assigned_officer_role"] == "Executive Engineer (EE)"
+    print(
+        "Automated SLA auth, Level 2/3 thresholds, 24h null-SLA rule, and no-downgrade -> PASS"
+    )
+
+    citizen_sync_id = insert_operations_ticket(
+        "citizen-view automatic sync",
+        deadline=datetime.now(timezone.utc) - timedelta(minutes=10),
+        sla_hours=2,
+    )
+    citizen_sync = request("GET", f"/api/complaints/{citizen_sync_id}")
+    assert citizen_sync["escalation_level"] == 2
+    assert citizen_sync["assigned_officer_role"] == "Assistant Executive Engineer (AEE)"
+    admin_sync_id = insert_operations_ticket(
+        "admin-list automatic sync",
+        deadline=datetime.now(timezone.utc) - timedelta(minutes=10),
+        sla_hours=2,
+    )
+    admin_snapshot = request(
+        "GET", "/api/admin/complaints", headers=admin, show=False
+    )
+    admin_sync = next(
+        item for item in admin_snapshot if item["ticket_id"] == admin_sync_id
+    )
+    assert admin_sync["escalation_level"] == 2
+    assert admin_sync["assigned_officer_role"] == "Assistant Executive Engineer (AEE)"
+    print("Citizen ticket lookup and admin list auto-sync overdue escalation -> PASS")
+
+    manual_id = insert_operations_ticket("manual escalation")
+    manual_path = f"/api/admin/complaints/{manual_id}/escalate"
+    request("POST", manual_path, expected=401)
+    request("POST", manual_path, headers=wrong, expected=401)
+    request(
+        "POST", "/api/admin/complaints/CIV-0000-0000/escalate",
+        headers=admin, expected=404,
+    )
+    manual_l2 = request("POST", manual_path, headers=admin)
+    assert manual_l2["escalated"] is True
+    assert manual_l2["ticket"]["escalation_level"] == 2
+    assert manual_l2["ticket"]["assigned_officer_role"] == "Assistant Executive Engineer (AEE)"
+    manual_l3 = request("POST", manual_path, headers=admin)
+    assert manual_l3["ticket"]["escalation_level"] == 3
+    assert manual_l3["ticket"]["assigned_officer_role"] == "Executive Engineer (EE)"
+    request("POST", manual_path, headers=admin, expected=400)
+    resolved_manual_id = insert_operations_ticket(
+        "resolved manual escalation", status="Resolved"
+    )
+    request(
+        "POST", f"/api/admin/complaints/{resolved_manual_id}/escalate",
+        headers=admin, expected=400,
+    )
+    print("Manual escalation role ladder and 401/404/400 checks -> PASS")
 
     if live_ai_verified:
         for text in ("asdfghjkl 12345", "how to make masala dosa"):
@@ -317,6 +541,9 @@ def main() -> None:
             ):
                 response = local_client.post("/api/complaints", json={
                     "text": text,
+                    "location_area": (
+                        f"Controlled {language} {duplicate_run_marker}"
+                    ),
                     "department": "BBMP",
                     "selected_language": language,
                     "input_mode": "text",
@@ -356,6 +583,9 @@ def main() -> None:
             with patch.object(complaints_routes, "run_ai_triage", return_value=sample):
                 result = local_client.post("/api/complaints", json={
                     "text": "Verification of deterministic SLA assignment.",
+                    "location_area": (
+                        f"Controlled SLA {code} {duplicate_run_marker}"
+                    ),
                 })
             assert result.status_code == 200
             ticket = result.json()["ticket"]

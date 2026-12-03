@@ -66,6 +66,11 @@ class ComplaintUpdated(BaseModel):
     ticket: Complaint
 
 
+class ManualEscalationResponse(BaseModel):
+    escalated: Literal[True] = True
+    ticket: Complaint
+
+
 class AdminLogin(BaseModel):
     passcode: str = Field(repr=False)
 
@@ -77,3 +82,5 @@ class Department(BaseModel):
     max_capacity: int
     active_tickets: int
     avg_resolution_hours: float
+    workload_percentage: float
+    load_status: Literal["Normal", "High", "Overloaded"]

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, HTTPException
 
 from backend.ai_triage import CivicTriageResult, run_ai_triage
-from backend.database import complaints_col, ensure_indexes, next_ticket_id
+from backend.database import complaints_col, database, ensure_indexes, next_ticket_id
 from backend.localization import get_localized_acknowledgement
 from backend.models import (
     Complaint,
@@ -14,6 +14,7 @@ from backend.models import (
     ComplaintRejected,
     ComplaintSubmission,
 )
+from backend.operations import find_duplicate_parent, run_sla_escalations
 
 router = APIRouter(prefix="/api/complaints", tags=["Complaints"])
 logger = logging.getLogger(__name__)
@@ -83,6 +84,15 @@ def submit_complaint(
         urgency_label, sla_hours = URGENCY_DETAILS[urgency_code]
         sla_deadline = now + timedelta(hours=sla_hours)
 
+    duplicate_parent = find_duplicate_parent(
+        database,
+        department=department,
+        location_area=submission.location_area,
+        category=category,
+        english_summary=english_summary,
+        original_text=submission.text,
+        now_utc=now,
+    )
     ticket = Complaint(
         ticket_id=ticket_id,
         original_text=submission.text,
@@ -100,6 +110,10 @@ def submit_complaint(
         sla_hours=sla_hours,
         sla_deadline=sla_deadline,
         triage_status=triage_status,
+        is_duplicate=duplicate_parent is not None,
+        duplicate_of=(
+            duplicate_parent["ticket_id"] if duplicate_parent is not None else None
+        ),
         created_at=now,
         updated_at=now,
     )
@@ -112,6 +126,7 @@ def submit_complaint(
 
 @router.get("/{ticket_id}", response_model=Complaint)
 def get_complaint(ticket_id: str) -> Complaint:
+    run_sla_escalations(database)
     ticket = complaints_col.find_one({"ticket_id": ticket_id}, {"_id": 0})
     if ticket is None:
         raise HTTPException(status_code=404, detail="Ticket not found")
