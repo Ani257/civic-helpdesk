@@ -1,4 +1,9 @@
-"""Civic Helpdesk API entry point."""
+"""Objective 1 API.
+
+Install: pip install -r requirements.txt
+Local: uvicorn backend.main:app --reload --port 8000
+Hosted: uvicorn backend.main:app --host 0.0.0.0 --port 8000
+"""
 
 import logging
 from contextlib import asynccontextmanager
@@ -25,16 +30,14 @@ async def lifespan(app: FastAPI):
         await run_in_threadpool(seed_departments)
     except PyMongoError:
         # Keep health/docs reachable without masking a real database failure.
-        logger.error(
-            "MongoDB startup initialization failed; check Atlas connectivity and permissions."
-        )
+        logger.error("MongoDB startup initialization failed; check Atlas connectivity and permissions.")
     try:
         yield
     finally:
         client.close()
 
 
-app = FastAPI(title="Civic Helpdesk API", lifespan=lifespan)
+app = FastAPI(title="Civic Helpdesk — Objective 1", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

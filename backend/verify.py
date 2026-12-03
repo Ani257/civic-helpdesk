@@ -1,4 +1,4 @@
-"""Live Objective 1–3 integration checks against the running API and Atlas.
+"""Live Objective 1–4 integration checks against the running API and Atlas.
 
 Run: python -m backend.verify https://your-api-host
 Creates synthetic complaint records in Atlas; rejected requests must not create
@@ -29,7 +29,7 @@ from backend.database import (
 from backend.localization import get_localized_acknowledgement
 from backend.main import app
 from backend.models import Complaint
-from backend.operations import get_department_workload, workload_status
+from backend.operations import find_duplicate_parent, get_department_workload, workload_status
 from backend.routes import complaints as complaints_routes
 from backend.seed import seed_departments
 
@@ -272,6 +272,17 @@ def main() -> None:
     )
     assert bbmp_after["active_tickets"] == bbmp_before["active_tickets"] - 1
     print("Live department counts/averages/load fields and resolve decrement -> PASS")
+    resolved = list(complaints_col.find(
+        {"department": "BBMP", "status": "Resolved"},
+        {"created_at": 1, "resolved_at": 1},
+    ))
+    durations = [
+        (item["resolved_at"] - item["created_at"]).total_seconds() / 3600
+        for item in resolved if item.get("resolved_at") and item.get("created_at")
+    ]
+    expected_average = round(sum(durations) / len(durations), 2) if durations else 4.0
+    assert bbmp_after["avg_resolution_hours"] == expected_average
+    print("Resolved duration average independently recomputed in Python -> PASS")
 
     year = datetime.now(timezone.utc).year
     counter_id = f"complaints:{year}"
@@ -319,6 +330,59 @@ def main() -> None:
         )
         complaints_col.insert_one(ticket.model_dump())
         return ticket.ticket_id
+
+    # Exercise duplicate eligibility with one isolated fixture, never editing
+    # pre-existing citizen records or replacing Atlas with a mock database.
+    filter_fixture_id = insert_operations_ticket("duplicate eligibility filters")
+    filter_area = f"Eligibility-{duplicate_run_marker}"
+    filter_now = datetime.now(timezone.utc)
+    complaints_col.update_one(
+        {"ticket_id": filter_fixture_id},
+        {"$set": {
+            "location_area": filter_area,
+            "category": "Unique Verification Category",
+            "english_summary": "Sewage leaking from a damaged pipe",
+            "created_at": filter_now,
+        }},
+    )
+    filter_query = {
+        "department": "GENERAL",
+        "location_area": f" {filter_area.lower()} ",
+        "category": "unique verification category",
+        "english_summary": "Unrelated text.",
+        "original_text": "Unrelated text.",
+        "now_utc": filter_now,
+    }
+    assert find_duplicate_parent(database, **filter_query)["ticket_id"] == filter_fixture_id
+    assert find_duplicate_parent(database, **{
+        **filter_query, "location_area": f"Other-Zone-{duplicate_run_marker}",
+    }) is None
+    assert find_duplicate_parent(database, **{
+        **filter_query, "category": None, "english_summary": "zzzzzzzzzzzzzzzzzzzz",
+    }) is None
+    for changes in (
+        {"status": "Resolved"},
+        {"is_duplicate": True},
+        {"created_at": filter_now - timedelta(hours=73)},
+        {"created_at": filter_now + timedelta(hours=1)},
+        {"department": "BTP"},
+    ):
+        baseline = {
+            "department": "GENERAL", "status": "Open",
+            "is_duplicate": False, "created_at": filter_now,
+        }
+        complaints_col.update_one(
+            {"ticket_id": filter_fixture_id}, {"$set": {**baseline, **changes}}
+        )
+        assert find_duplicate_parent(database, **filter_query) is None, changes
+    complaints_col.update_one(
+        {"ticket_id": filter_fixture_id},
+        {"$set": {
+            "department": "GENERAL", "status": "Resolved", "is_duplicate": False,
+            "created_at": filter_now, "resolved_at": datetime.now(timezone.utc),
+        }},
+    )
+    print("Duplicate filters: category, area, department, age, parent status and no chaining -> PASS")
 
     deadline = datetime.now(timezone.utc) - timedelta(hours=1)
     automatic_id = insert_operations_ticket(
@@ -721,13 +785,13 @@ def main() -> None:
 
     if live_ai_verified:
         print(
-            "PASS: Objective 1–3 checks; live Gemini routing/rejection, regression, "
-            "mocked deterministic mapping, and fallback verified."
+            "PASS: Objective 1–4 checks; live Gemini routing/rejection, duplicate detection, "
+            "live workload, automatic/manual escalation, regression, and fallback verified."
         )
     else:
         print(
-            "PARTIAL: Objective 1–2 regressions plus mocked routing/gate and simulated "
-            "fallback passed. Live Gemini triage/rejection remains unverified "
+            "PARTIAL: Objective 4 operational checks, Objective 1–2 regressions, mocked "
+            "routing/gate, and fallback passed. Live Gemini triage/rejection remains unverified "
             "because calls failed or --skip-live-ai was selected."
         )
         raise SystemExit(2)
