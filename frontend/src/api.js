@@ -8,11 +8,11 @@ const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
 async function request(endpoint, options = {}) {
   const url = `${API_BASE}${endpoint}`;
   const config = {
+    ...options,
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
     },
-    ...options,
   };
 
   if (config.body && typeof config.body === 'object') {
@@ -26,19 +26,19 @@ async function request(endpoint, options = {}) {
     if (!response.ok) {
       // Handle FastAPI validation errors (data.detail can be string, array, or object)
       let errorMessage = `HTTP ${response.status}`;
+
       if (typeof data.detail === 'string') {
         errorMessage = data.detail;
       } else if (Array.isArray(data.detail)) {
-        // FastAPI validation error array
         errorMessage = data.detail.map(err => {
           if (err.msg) return err.msg;
           if (err.message) return err.message;
           return JSON.stringify(err);
         }).join('; ');
       } else if (data.detail && typeof data.detail === 'object') {
-        // Generic object error
         errorMessage = data.detail.message || data.detail.error || JSON.stringify(data.detail);
       }
+
       const error = new Error(errorMessage);
       error.status = response.status;
       error.detail = data.detail;

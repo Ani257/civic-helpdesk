@@ -19,7 +19,7 @@ export default function LanguageSelector({ value, onChange, disabled = false }) 
           value={value}
           onChange={(e) => {
             const selected = LANGUAGES.find(l => l.code === e.target.value);
-            if (selected) onChange(selected.code, selected.nativeName);
+            if (selected) onChange(selected.code, selected.name);
           }}
           disabled={disabled}
           className="w-full pl-10 pr-10 py-3 border border-gray-300 rounded-lg text-gray-900 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent appearance-none bg-white transition-colors disabled:bg-gray-50 disabled:text-gray-500 disabled:cursor-not-allowed"

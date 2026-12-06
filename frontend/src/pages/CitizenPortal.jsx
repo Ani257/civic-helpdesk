@@ -164,7 +164,7 @@ export default function CitizenPortal() {
       } else {
         // Successful submission
         setSubmittedTicket(response.ticket);
-        setSuccess('Complaint submitted successfully!');
+        setSuccess(response.acknowledgement || 'Complaint submitted successfully!');
         // Reset form after successful submission
         setFormData({ text: '', location_area: 'Bengaluru', department: 'GENERAL' });
         setSelectedLanguage('English');

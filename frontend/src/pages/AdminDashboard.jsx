@@ -1,6 +1,6 @@
 import { useState, useEffect, Fragment } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Lock, Loader2, AlertCircle, Shield, Eye, EyeOff, Search, Filter, ChevronDown, Clock, CheckCircle2, FileText, MapPin, Building2, User, RefreshCw, LogOut, Globe, Mic, ChevronLeft, ChevronRight, Zap, AlertTriangle, TrendingUp, BarChart2, ExternalLink, Calendar } from 'lucide-react';
+import { Lock, Loader2, AlertCircle, Shield, Eye, EyeOff, Search, Filter, ChevronDown, Clock, CheckCircle2, FileText, MapPin, Building2, User, RefreshCw, LogOut, Globe, Mic, ChevronLeft, ChevronRight, Zap, AlertTriangle, TrendingUp, BarChart2, ExternalLink, Calendar, ChevronUp } from 'lucide-react';
 import api from '../api';
 import StatusBadge from '../components/StatusBadge';
 import Sidebar from '../components/Sidebar';
@@ -108,6 +108,16 @@ export default function AdminDashboard() {
       setDepartmentsLoading(false);
     }
   };
+
+  // Initial load for already authenticated sessions (e.g., page refresh)
+  useEffect(() => {
+    if (isLoggedIn && adminPasscode) {
+      fetchComplaints();
+      fetchDepartments();
+    } else {
+      setLoading(false);
+    }
+  }, []);
 
   const handleLogin = async (e) => {
     e.preventDefault();
