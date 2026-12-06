@@ -5,6 +5,10 @@ import StatusBadge from '../components/StatusBadge';
 import LanguageSelector from '../components/LanguageSelector';
 import VoiceInput from '../components/VoiceInput';
 import SampleComplaintChips from '../components/SampleComplaintChips';
+import { AISummaryCard } from '../components/AISummaryCard';
+import { UrgencyBadge } from '../components/UrgencyBadge';
+import { SLABadge } from '../components/SLABadge';
+import { RejectionCard } from '../components/RejectionCard';
 
 const DEPARTMENTS = [
   { code: 'GENERAL', name: 'General Civic Services', description: 'Other public civic issues' },
@@ -32,6 +36,13 @@ const LOCALES = {
   हिन्दी: 'hi-IN',
 };
 
+// Map locale codes to English language names (what backend expects)
+const LOCALE_TO_ENGLISH_NAME = {
+  'en-IN': 'English',
+  'kn-IN': 'Kannada',
+  'hi-IN': 'Hindi',
+};
+
 export default function CitizenPortal() {
   const [formData, setFormData] = useState({
     text: '',
@@ -45,10 +56,26 @@ export default function CitizenPortal() {
   const [voiceError, setVoiceError] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(null);
+  const [rejection, setRejection] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submittedTicket, setSubmittedTicket] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [departments, setDepartments] = useState([]);
   const textareaRef = useRef(null);
+
+  // Load department workload on mount
+  useEffect(() => {
+    const loadDepartments = async () => {
+      try {
+        const deptData = await api.getDepartments();
+        setDepartments(deptData);
+      } catch (err) {
+        // Silently fail - workload is optional enhancement
+        console.debug('Could not load department workload:', err.message);
+      }
+    };
+    loadDepartments();
+  }, []);
 
   // Handle language change
   const handleLanguageChange = (locale, nativeName) => {
@@ -112,21 +139,39 @@ export default function CitizenPortal() {
     e.preventDefault();
     setError('');
     setVoiceError('');
+    setRejection(null);
+    setSuccess(null);
+    setSubmittedTicket(null);
     setLoading(true);
 
     try {
+      // Map locale to English language name (backend expects: English, Kannada, Hindi)
+      const languageForBackend = LOCALE_TO_ENGLISH_NAME[selectedLocale] || 'English';
+
       const response = await api.submitComplaint({
         ...formData,
-        selected_language: selectedLanguage,
+        selected_language: languageForBackend,
         input_mode: inputMode,
       });
-      setSubmittedTicket(response.ticket);
-      setSuccess('Complaint submitted successfully!');
-      setFormData({ text: '', location_area: 'Bengaluru', department: 'GENERAL' });
-      setSelectedLanguage('English');
-      setSelectedLocale('en-IN');
-      setInputMode('text');
-      setVoiceContributed(false);
+
+      if (response.accepted === false) {
+        // Rejected complaint - show rejection card, keep form active
+        setRejection({
+          reason: response.reason,
+          message: response.message,
+        });
+        // Don't reset form - allow resubmission
+      } else {
+        // Successful submission
+        setSubmittedTicket(response.ticket);
+        setSuccess('Complaint submitted successfully!');
+        // Reset form after successful submission
+        setFormData({ text: '', location_area: 'Bengaluru', department: 'GENERAL' });
+        setSelectedLanguage('English');
+        setSelectedLocale('en-IN');
+        setInputMode('text');
+        setVoiceContributed(false);
+      }
     } catch (err) {
       setError(err.message || 'Failed to submit complaint. Please try again.');
     } finally {
@@ -178,64 +223,110 @@ export default function CitizenPortal() {
         <div className="grid lg:grid-cols-3 gap-8">
           {/* Complaint Form */}
           <div className="lg:col-span-2" id="complaint-form">
-            {success && (
-              <div className="bg-green-50 border border-green-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 animate-fade-in" role="alert">
+            {/* Rejected Complaint */}
+            {rejection && (
+              <RejectionCard
+                reason={rejection.reason}
+                message={rejection.message}
+                onRetry={() => setRejection(null)}
+              />
+            )}
+
+            {/* Successful Submission */}
+            {success && submittedTicket && (
+              <div className="bg-green-50 border border-green-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6 animate-fade-in" role="alert">
                 <div className="flex items-start gap-3 flex-1">
                   <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
                   <div>
                     <p className="font-medium text-green-800">{success}</p>
-                    {submittedTicket && (
-                      <div className="mt-4 space-y-3">
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Ticket ID:</span>
-                          <div className="flex items-center gap-2 flex-1">
-                            <code className="font-mono text-saffron-700 bg-white px-3 py-1.5 rounded border border-gray-200 flex-1 break-all">{submittedTicket.ticket_id}</code>
-                            <button
-                              onClick={copyTicketId}
-                              className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                              aria-label={copied ? 'Copied!' : 'Copy ticket ID'}
-                            >
-                              {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Area:</span>
-                          <span className="text-gray-700">{submittedTicket.location_area}</span>
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Department:</span>
-                          <span className="text-gray-700">{submittedTicket.department}</span>
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Status:</span>
-                          <StatusBadge status={submittedTicket.status} size="md" />
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Language:</span>
-                          <span className="text-gray-700">{submittedTicket.selected_language || 'English'}</span>
-                        </div>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Input Mode:</span>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-saffron-100 text-saffron-700">
-                            {submittedTicket.input_mode === 'voice' ? (
-                              <>
-                                <Mic className="w-3 h-3 mr-1" aria-hidden="true" />
-                                Voice
-                              </>
-                            ) : (
-                              'Text'
-                            )}
-                          </span>
+                    <div className="mt-4 space-y-3">
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Ticket ID:</span>
+                        <div className="flex items-center gap-2 flex-1">
+                          <code className="font-mono text-saffron-700 bg-white px-3 py-1.5 rounded border border-gray-200 flex-1 break-all">{submittedTicket.ticket_id}</code>
+                          <button
+                            onClick={copyTicketId}
+                            className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors"
+                            aria-label={copied ? 'Copied!' : 'Copy ticket ID'}
+                          >
+                            {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
+                          </button>
                         </div>
                       </div>
-                    )}
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Area:</span>
+                        <span className="text-gray-700">{submittedTicket.location_area}</span>
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Department:</span>
+                        <span className="text-gray-700">{submittedTicket.department}</span>
+                        {submittedTicket.department_assignment_source && submittedTicket.department_assignment_source !== 'Citizen Selected' && (
+                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
+                            {submittedTicket.department_assignment_source}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Status:</span>
+                        <StatusBadge status={submittedTicket.status} size="md" />
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Language:</span>
+                        <span className="text-gray-700">{submittedTicket.selected_language || 'English'}</span>
+                        {submittedTicket.detected_language && (
+                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
+                            Detected: {submittedTicket.detected_language}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Input Mode:</span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-saffron-100 text-saffron-700">
+                          {submittedTicket.input_mode === 'voice' ? (
+                            <>
+                              <Mic className="w-3 h-3 mr-1" aria-hidden="true" />
+                              Voice
+                            </>
+                          ) : (
+                            'Text'
+                          )}
+                        </span>
+                      </div>
+
+                      {/* AI Triage Fields */}
+                      {submittedTicket.category && (
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Category:</span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
+                            {submittedTicket.category}
+                          </span>
+                        </div>
+                      )}
+
+                      {submittedTicket.urgency_code && (
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Urgency:</span>
+                          <UrgencyBadge code={submittedTicket.urgency_code} size="md" />
+                        </div>
+                      )}
+
+                      {submittedTicket.sla_hours && (
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
+                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">SLA:</span>
+                          <SLABadge sla_hours={submittedTicket.sla_hours} sla_deadline={submittedTicket.sla_deadline} status={submittedTicket.status} />
+                        </div>
+                      )}
+
+                      {submittedTicket.english_summary && (
+                        <AISummaryCard summary={submittedTicket.english_summary} />
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {(error || voiceError) && (
+            {(error || voiceError) && !rejection && (
               <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3 mb-6 animate-fade-in" role="alert">
                 <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
                 <p className="text-red-800">{error || voiceError}</p>
@@ -371,8 +462,68 @@ export default function CitizenPortal() {
               </button>
             </form>
 
+            {/* Department Workload */}
+            {departments.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-6">
+                <h3 className="text-sm font-semibold text-navy-900 mb-4 flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-saffron-500" aria-hidden="true" />
+                  Department Workload
+                </h3>
+                <div className="space-y-3">
+                  {departments.map(dept => {
+                    const capacity = dept.max_capacity || 0;
+                    const active = dept.active_tickets || 0;
+                    const hasValidCapacity = capacity > 0;
+                    const percentage = hasValidCapacity ? Math.round((active / capacity) * 100) : null;
+                    let loadStatus = 'Normal';
+                    let statusColor = 'bg-green-100 text-green-700';
+                    let percentageDisplay = 'Unavailable';
+                    let loadStatusDisplay = 'Unavailable';
+                    let unavailableColor = 'bg-gray-100 text-gray-600';
+                    if (hasValidCapacity) {
+                      if (percentage >= 100) {
+                        loadStatus = 'Overloaded';
+                        statusColor = 'bg-red-100 text-red-700';
+                      } else if (percentage >= 70) {
+                        loadStatus = 'High';
+                        statusColor = 'bg-orange-100 text-orange-700';
+                      }
+                      percentageDisplay = `${percentage}% (${active}/${capacity})`;
+                      loadStatusDisplay = loadStatus;
+                    }
+                    const percentageColor = hasValidCapacity ? statusColor : unavailableColor;
+                    const loadStatusColor = hasValidCapacity ? statusColor : unavailableColor;
+                    return (
+                      <div key={dept.dept_code} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
+                        <div className="flex items-center gap-3">
+                          <span className="font-medium text-navy-900 w-16">{dept.dept_code}</span>
+                          <span className="text-sm text-navy-600">{dept.name}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          {hasValidCapacity && (
+                            <div className="w-32 h-2 bg-gray-200 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${percentage >= 100 ? 'bg-red-500' : percentage >= 70 ? 'bg-orange-500' : 'bg-green-500'}`}
+                                style={{ width: `${Math.min(percentage, 100)}%` }}
+                              />
+                            </div>
+                          )}
+                          <span className={`text-xs font-medium px-2 py-0.5 rounded ${percentageColor}`}>
+                            {percentageDisplay}
+                          </span>
+                          <span className={`text-xs font-medium px-2 py-0.5 rounded ${loadStatusColor}`}>
+                            {loadStatusDisplay}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Track Link */}
-            {submittedTicket && !loading && !success && (
+            {success && submittedTicket && !loading && (
               <div className="bg-saffron-50 border border-saffron-200 rounded-xl p-5 text-center animate-fade-in">
                 <p className="text-saffron-800 font-medium mb-4">Your complaint has been submitted successfully!</p>
                 <a

@@ -24,7 +24,25 @@ async function request(endpoint, options = {}) {
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.detail || `HTTP ${response.status}`);
+      // Handle FastAPI validation errors (data.detail can be string, array, or object)
+      let errorMessage = `HTTP ${response.status}`;
+      if (typeof data.detail === 'string') {
+        errorMessage = data.detail;
+      } else if (Array.isArray(data.detail)) {
+        // FastAPI validation error array
+        errorMessage = data.detail.map(err => {
+          if (err.msg) return err.msg;
+          if (err.message) return err.message;
+          return JSON.stringify(err);
+        }).join('; ');
+      } else if (data.detail && typeof data.detail === 'object') {
+        // Generic object error
+        errorMessage = data.detail.message || data.detail.error || JSON.stringify(data.detail);
+      }
+      const error = new Error(errorMessage);
+      error.status = response.status;
+      error.detail = data.detail;
+      throw error;
     }
 
     return data;
@@ -44,6 +62,8 @@ const realApi = {
   adminLogin: (passcode) => request('/api/admin/login', { method: 'POST', body: { passcode } }),
   getAdminComplaints: (passcode) => request('/api/admin/complaints', { headers: { 'X-Admin-Passcode': passcode } }),
   updateComplaintStatus: (ticketId, status, passcode) => request(`/api/admin/complaints/${ticketId}/status`, { method: 'PATCH', headers: { 'X-Admin-Passcode': passcode }, body: { status } }),
+  escalateComplaint: (ticketId, passcode) => request(`/api/admin/complaints/${ticketId}/escalate`, { method: 'POST', headers: { 'X-Admin-Passcode': passcode } }),
+  runEscalations: (passcode) => request('/api/admin/escalations/run', { method: 'POST', headers: { 'X-Admin-Passcode': passcode } }),
 };
 
 // Export the appropriate API based on mode

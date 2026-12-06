@@ -3,6 +3,11 @@ import { useSearchParams } from 'react-router-dom';
 import { Search, Loader2, AlertCircle, CheckCircle2, Clock, FileText, MapPin, Building2, User, Globe, Mic, Shield } from 'lucide-react';
 import api from '../api';
 import StatusBadge from '../components/StatusBadge';
+import { AISummaryCard } from '../components/AISummaryCard';
+import { UrgencyBadge } from '../components/UrgencyBadge';
+import { SLABadge } from '../components/SLABadge';
+import { DuplicateWarning } from '../components/DuplicateWarning';
+import { OfficerBadge } from '../components/OfficerBadge';
 
 const STATUS_CONFIG = {
   Open: { icon: Clock, color: 'bg-yellow-100 text-yellow-800', label: 'Open', border: 'border-yellow-300', bg: 'bg-yellow-50' },
@@ -251,6 +256,9 @@ export default function TrackTicket() {
                           <div>
                             <p className="text-xs text-navy-500 uppercase tracking-wide">Language</p>
                             <p className="text-navy-900 font-medium font-kannada font-devanagari">{ticket.selected_language || 'English'}</p>
+                            {ticket.detected_language && (
+                              <p className="text-xs text-green-600 mt-1">Detected: {ticket.detected_language}</p>
+                            )}
                           </div>
                         </div>
 
@@ -273,6 +281,40 @@ export default function TrackTicket() {
                           </div>
                         </div>
                       </div>
+
+                      {/* AI Triage Fields */}
+                      {ticket.english_summary && (
+                        <AISummaryCard summary={ticket.english_summary} />
+                      )}
+
+                      {ticket.category && (
+                        <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                          <div className="w-10 h-10 rounded-lg bg-purple-100 flex items-center justify-center flex-shrink-0">
+                            <Shield className="w-5 h-5 text-purple-600" aria-hidden="true" />
+                          </div>
+                          <div>
+                            <p className="text-xs text-navy-500 uppercase tracking-wide">Category</p>
+                            <p className="text-navy-900 font-medium">{ticket.category}</p>
+                          </div>
+                        </div>
+                      )}
+
+                      {(ticket.urgency_code || ticket.sla_hours) && (
+                        <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                          <div className="w-10 h-10 rounded-lg bg-red-100 flex items-center justify-center flex-shrink-0">
+                            <Clock className="w-5 h-5 text-red-600" aria-hidden="true" />
+                          </div>
+                          <div>
+                            <p className="text-xs text-navy-500 uppercase tracking-wide">Urgency & SLA</p>
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              {ticket.urgency_code && <UrgencyBadge code={ticket.urgency_code} size="sm" />}
+                              {ticket.sla_hours && (
+                                <SLABadge sla_hours={ticket.sla_hours} sla_deadline={ticket.sla_deadline} status={ticket.status} />
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       {/* Acknowledgement */}
                       {ticket.acknowledgement && (
@@ -367,13 +409,21 @@ export default function TrackTicket() {
                       <p className="text-navy-900 font-medium">{ticket.triage_status}</p>
                     </div>
                     <div className="p-4 bg-gray-50 rounded-xl">
-                      <p className="text-navy-500 mb-1">Escalation Level</p>
-                      <p className="text-navy-900 font-medium">{ticket.escalation_level}</p>
+                      <p className="text-navy-500 mb-1">Escalation</p>
+                      <div className="flex items-center gap-2">
+                        <p className="text-navy-900 font-medium">Level {ticket.escalation_level}</p>
+                        <OfficerBadge level={ticket.escalation_level} size="sm" />
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
             </div>
+
+            {/* Duplicate Warning */}
+            {ticket.is_duplicate && ticket.duplicate_of && (
+              <DuplicateWarning is_duplicate={ticket.is_duplicate} duplicate_of={ticket.duplicate_of} />
+            )}
 
             {/* Note about backend compatibility */}
             <div className="bg-gray-50 border border-gray-200 rounded-xl p-4">

@@ -90,6 +90,23 @@ body {
   animation: pulse-ring 1.5s ease-in-out infinite;
 }
 
+/* Prevent horizontal overflow globally */
+html, body, #root {
+  overflow-x: hidden;
+  max-width: 100vw;
+}
+
+/* Ensure tables don't cause overflow */
+table {
+  max-width: 100%;
+}
+
+/* Utility for preventing horizontal scroll */
+.no-horizontal-scroll {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
 /* Status badge animation */
 @keyframes status-pulse {
   0%, 100% { opacity: 1; }
@@ -104,16 +121,17 @@ body {
 @keyframes slide-down {
   from {
     opacity: 0;
-    max-height: 0;
+    transform: translateY(-8px);
   }
   to {
     opacity: 1;
-    max-height: 500px;
+    transform: translateY(0);
   }
 }
 
 .animate-slide-down {
   animation: slide-down 300ms ease-out forwards;
+  overflow: hidden;
 }
 
 /* Fade in animation */
