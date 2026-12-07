@@ -1,4 +1,4 @@
-"""Live Objective 1–4 integration checks against the running API and Atlas.
+"""Live Objective 1–5 integration checks against the running API and Atlas.
 
 Run: python -m backend.verify https://your-api-host
 Creates synthetic complaint records in Atlas; rejected requests must not create
@@ -9,12 +9,16 @@ without calling an unavailable provider. Exit 2 means live AI remains unverified
 import json
 import os
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 from unittest.mock import patch
 
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from backend.ai_triage import CivicTriageResult
@@ -27,7 +31,7 @@ from backend.database import (
     next_ticket_id,
 )
 from backend.localization import get_localized_acknowledgement
-from backend.main import app
+from backend.main import FRONTEND_INDEX, app, configure_spa_serving
 from backend.models import Complaint
 from backend.operations import find_duplicate_parent, get_department_workload, workload_status
 from backend.routes import complaints as complaints_routes
@@ -89,6 +93,42 @@ def main() -> None:
     seed_departments()
     assert before == list(departments_col.find({}, {"_id": 0}))
     print("GET /api/health, GET /api/departments, idempotent department seed -> PASS")
+    unknown_api = request("GET", "/api/no-such-endpoint", expected=404)
+    assert unknown_api == {"detail": "Not Found"}
+    if FRONTEND_INDEX.is_file():
+        expected_html = FRONTEND_INDEX.read_text(encoding="utf-8")
+        for route in ("/", "/track", "/admin", "/verification-deep-link"):
+            with urlopen(base + route, timeout=30) as response:
+                assert response.status == 200
+                assert response.read().decode("utf-8") == expected_html
+        print("Production SPA root/track/admin/deep-link serving and API JSON 404 -> PASS")
+    else:
+        with tempfile.TemporaryDirectory(prefix="civic-spa-check-") as temp_dir:
+            dist = Path(temp_dir) / "dist"
+            assets = dist / "assets"
+            assets.mkdir(parents=True)
+            index_file = dist / "index.html"
+            index_file.write_text("<html>spa verification</html>", encoding="utf-8")
+            (assets / "app.js").write_text("window.spaReady=true;", encoding="utf-8")
+            spa_app = FastAPI()
+            spa_app.add_api_route(
+                "/api/health",
+                lambda: {"status": "ok"},
+                methods=["GET"],
+            )
+            assert configure_spa_serving(spa_app, dist) is True
+            with TestClient(spa_app) as spa_client:
+                for route in ("/", "/track", "/admin", "/verification-deep-link"):
+                    response = spa_client.get(route)
+                    assert response.status_code == 200
+                    assert response.text == "<html>spa verification</html>"
+                assert spa_client.get("/assets/app.js").text == "window.spaReady=true;"
+                assert spa_client.get("/api/health").json() == {"status": "ok"}
+                unknown_api = spa_client.get("/api/unknown")
+                assert unknown_api.status_code == 404
+                assert unknown_api.json() == {"detail": "Not Found"}
+            assert configure_spa_serving(FastAPI(), Path(temp_dir) / "missing") is False
+        print("SPA root/track/admin/deep-link/assets serving, API precedence/JSON 404, and API-only startup -> PASS")
 
     kannada_text = (
         "ನಮ್ಮ ಬೀದಿಯಲ್ಲಿ ವಿದ್ಯುತ್ ತಂತಿ ಕೆಳಗೆ ಬಿದ್ದಿದೆ ಮತ್ತು ಸ್ಪಾರ್ಕ್ ಆಗುತ್ತಿದೆ. "
@@ -239,6 +279,14 @@ def main() -> None:
         assert item["avg_resolution_hours"] == live["avg_resolution_hours"]
         assert item["workload_percentage"] == live["workload_percentage"]
         assert item["load_status"] == live["load_status"]
+        assert item["workload_index"] == live["workload_index"]
+        assert item["overloaded"] == live["overloaded"]
+        independent_active = complaints_col.count_documents({
+            "department": item["dept_code"],
+            "status": {"$ne": "Resolved"},
+            "is_duplicate": {"$ne": True},
+        })
+        assert item["active_tickets"] == independent_active
         expected_percentage = (
             round(item["active_tickets"] / item["max_capacity"] * 100, 1)
             if item["max_capacity"] > 0 else 0.0
@@ -255,15 +303,17 @@ def main() -> None:
     print("Department load-status boundaries at 70% and 100% -> PASS")
     active_before_resolution = complaints_col.count_documents({
         "department": "BBMP",
-        "status": {"$in": ["Open", "In Progress"]},
+        "status": {"$ne": "Resolved"},
+        "is_duplicate": {"$ne": True},
     })
     request(
-        "PATCH", f"/api/admin/complaints/{duplicate_child_id}/status",
+        "PATCH", f"/api/admin/complaints/{duplicate_parent_id}/status",
         {"status": "Resolved"}, headers=admin,
     )
     active_after_resolution = complaints_col.count_documents({
         "department": "BBMP",
-        "status": {"$in": ["Open", "In Progress"]},
+        "status": {"$ne": "Resolved"},
+        "is_duplicate": {"$ne": True},
     })
     assert active_after_resolution == active_before_resolution - 1
     bbmp_after = next(
@@ -271,7 +321,7 @@ def main() -> None:
         if item["dept_code"] == "BBMP"
     )
     assert bbmp_after["active_tickets"] == bbmp_before["active_tickets"] - 1
-    print("Live department counts/averages/load fields and resolve decrement -> PASS")
+    print("Live workload excludes duplicate tickets and decrements on a real resolution -> PASS")
     resolved = list(complaints_col.find(
         {"department": "BBMP", "status": "Resolved"},
         {"created_at": 1, "resolved_at": 1},
@@ -484,6 +534,74 @@ def main() -> None:
     )
     print("Manual escalation role ladder and 401/404/400 checks -> PASS")
 
+    run_contract_id = insert_operations_ticket(
+        "Part 2 escalation check contract",
+        deadline=datetime.now(timezone.utc) - timedelta(minutes=5),
+        sla_hours=12,
+    )
+    request("POST", "/api/admin/run-escalation-check", expected=401)
+    request(
+        "POST", "/api/admin/run-escalation-check", headers=wrong, expected=401
+    )
+    contract_run = request(
+        "POST", "/api/admin/run-escalation-check", headers=admin
+    )
+    assert set(contract_run) == {"escalated_count", "ticket_ids"}
+    assert isinstance(contract_run["escalated_count"], int)
+    assert run_contract_id in contract_run["ticket_ids"]
+    assert complaints_col.find_one(
+        {"ticket_id": run_contract_id}, {"_id": 0}
+    )["escalation_level"] == 2
+
+    simulated_id = insert_operations_ticket(
+        "Part 2 simulate SLA breach", sla_hours=12,
+        deadline=datetime.now(timezone.utc) + timedelta(hours=12),
+    )
+    unrelated_simulation_id = insert_operations_ticket(
+        "unrelated ticket during targeted SLA simulation",
+        deadline=datetime.now(timezone.utc) - timedelta(minutes=5),
+        sla_hours=12,
+    )
+    simulate_path = f"/api/admin/simulate-sla-breach/{simulated_id}"
+    request("POST", simulate_path, expected=401)
+    request("POST", simulate_path, headers=wrong, expected=401)
+    request(
+        "POST", "/api/admin/simulate-sla-breach/CIV-0000-0000",
+        headers=admin, expected=404,
+    )
+    simulated = request("POST", simulate_path, headers=admin)
+    assert set(simulated) == {"ticket"}
+    assert set(simulated["ticket"]) == set(Complaint.model_fields)
+    assert simulated["ticket"]["ticket_id"] == simulated_id
+    assert simulated["ticket"]["escalation_level"] == 2
+    unrelated_simulation_ticket = complaints_col.find_one(
+        {"ticket_id": unrelated_simulation_id}, {"_id": 0}
+    )
+    assert unrelated_simulation_ticket["escalation_level"] == 1
+    breached_deadline = datetime.fromisoformat(
+        simulated["ticket"]["sla_deadline"].replace("Z", "+00:00")
+    )
+    assert breached_deadline < datetime.now(timezone.utc)
+    max_level_id = insert_operations_ticket(
+        "Part 2 simulate max escalation",
+        escalation_level=3,
+        deadline=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    resolved_simulation_id = insert_operations_ticket(
+        "Part 2 simulate resolved ticket",
+        status="Resolved",
+        deadline=datetime.now(timezone.utc) + timedelta(hours=1),
+    )
+    request(
+        "POST", f"/api/admin/simulate-sla-breach/{max_level_id}",
+        headers=admin, expected=400,
+    )
+    request(
+        "POST", f"/api/admin/simulate-sla-breach/{resolved_simulation_id}",
+        headers=admin, expected=400,
+    )
+    print("Part 2 escalation-check and SLA-breach simulation routes -> PASS")
+
     if live_ai_verified:
         for text in ("asdfghjkl 12345", "how to make masala dosa"):
             count_before = complaints_col.count_documents({"original_text": text})
@@ -537,6 +655,87 @@ def main() -> None:
     assert created_times == sorted(created_times, reverse=True)
     assert all("_id" not in ticket for ticket in all_complaints)
     print("Admin login/list with valid and invalid credentials -> PASS")
+
+    stats_path = "/api/admin/stats"
+    request("GET", stats_path, expected=401)
+    request("GET", stats_path, headers=wrong, expected=401)
+    stats = request("GET", stats_path, headers=admin)
+    assert stats["total_tickets"] == complaints_col.count_documents({})
+    for field, status_value in (
+        ("open_tickets", "Open"),
+        ("in_progress_tickets", "In Progress"),
+        ("resolved_tickets", "Resolved"),
+    ):
+        assert stats[field] == complaints_col.count_documents({"status": status_value})
+    assert stats["critical_open_count"] == complaints_col.count_documents({
+        "urgency_code": "E", "status": {"$ne": "Resolved"},
+    })
+    assert stats["duplicate_count"] == complaints_col.count_documents({"is_duplicate": True})
+    assert stats["escalated_count"] == complaints_col.count_documents({"escalated": True})
+    assert {item["department"] for item in stats["by_department"]} == {
+        "BBMP", "BESCOM", "BWSSB", "BTP", "GENERAL",
+    }
+    for department_stat in stats["by_department"]:
+        code = department_stat["department"]
+        workload = get_department_workload(database, code)
+        assert department_stat["count"] == complaints_col.count_documents({"department": code})
+        assert department_stat["active"] == workload["active_tickets"]
+        assert department_stat["workload_index"] == workload["workload_index"]
+        assert department_stat["overloaded"] == workload["overloaded"]
+    expected_urgency = {"E": "Critical", "A1": "High", "A2": "Medium", "A3": "Low"}
+    assert [item["urgency_code"] for item in stats["by_urgency"]] == list(expected_urgency)
+    for urgency_stat in stats["by_urgency"]:
+        code = urgency_stat["urgency_code"]
+        assert urgency_stat["urgency_label"] == expected_urgency[code]
+        assert urgency_stat["count"] == complaints_col.count_documents({"urgency_code": code})
+
+    filter_marker = f"Admin.Filter{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"
+    filter_ticket_id = insert_operations_ticket(
+        f"filtered list {filter_marker}", sla_hours=12,
+    )
+    complaints_col.update_one(
+        {"ticket_id": filter_ticket_id},
+        {"$set": {
+            "original_text": f"Exact unique text {filter_marker}",
+            "english_summary": f"Unique summary {filter_marker}",
+            "location_area": f"Unique location {filter_marker}",
+            "urgency_code": "A1",
+        }},
+    )
+    by_department = request(
+        "GET", "/api/admin/complaints?department=general",
+        headers=admin, show=False,
+    )
+    assert by_department and all(item["department"] == "GENERAL" for item in by_department)
+    by_urgency = request(
+        "GET", "/api/admin/complaints?urgency_code=e",
+        headers=admin, show=False,
+    )
+    assert by_urgency and all(item["urgency_code"] == "E" for item in by_urgency)
+    by_status = request(
+        "GET", "/api/admin/complaints?status=Resolved",
+        headers=admin, show=False,
+    )
+    assert by_status and all(item["status"] == "Resolved" for item in by_status)
+    by_query = request(
+        "GET", f"/api/admin/complaints?q={quote(filter_marker.lower())}",
+        headers=admin, show=False,
+    )
+    assert [item["ticket_id"] for item in by_query] == [filter_ticket_id]
+    combined = request(
+        "GET",
+        f"/api/admin/complaints?department=general&urgency_code=a1&status=Open&q={quote(filter_marker.lower())}",
+        headers=admin, show=False,
+    )
+    assert [item["ticket_id"] for item in combined] == [filter_ticket_id]
+    full_filter_list = request("GET", "/api/admin/complaints", headers=admin, show=False)
+    empty_filter_list = request(
+        "GET",
+        "/api/admin/complaints?department=%20&urgency_code=%20&status=%20&q=%20",
+        headers=admin, show=False,
+    )
+    assert len(empty_filter_list) == len(full_filter_list)
+    print("Admin live statistics and individually/combined filtered complaint listing -> PASS")
 
     status_path = f"/api/admin/complaints/{kannada_id}/status"
     request("PATCH", status_path, {"status": "Resolved"}, expected=401)
@@ -785,13 +984,14 @@ def main() -> None:
 
     if live_ai_verified:
         print(
-            "PASS: Objective 1–4 checks; live Gemini routing/rejection, duplicate detection, "
-            "live workload, automatic/manual escalation, regression, and fallback verified."
+            "PASS: Objective 1–5 checks; live Gemini routing/rejection, duplicates, "
+            "department workload, admin stats/filters, escalation contracts, regressions, "
+            "and fallback verified."
         )
     else:
         print(
-            "PARTIAL: Objective 4 operational checks, Objective 1–2 regressions, mocked "
-            "routing/gate, and fallback passed. Live Gemini triage/rejection remains unverified "
+            "PARTIAL: Objective 1–5 operational checks, regressions, mocked routing/gate, "
+            "and fallback passed. Live Gemini triage/rejection remains unverified "
             "because calls failed or --skip-live-ai was selected."
         )
         raise SystemExit(2)

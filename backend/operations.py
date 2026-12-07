@@ -100,12 +100,13 @@ def find_duplicate_parent(
     return None
 
 
-def get_department_workload(db: Database, dept_code: str) -> dict[str, int | float | str]:
+def get_department_workload(db: Database, dept_code: str) -> dict[str, int | float | str | bool]:
     """Return current active load and the average duration of resolved tickets."""
     complaints = db["complaints"]
     active_tickets = complaints.count_documents({
         "department": dept_code,
-        "status": {"$in": list(ACTIVE_STATUSES)},
+        "status": {"$ne": "Resolved"},
+        "is_duplicate": {"$ne": True},
     })
     averages = list(complaints.aggregate([
         {
@@ -141,22 +142,79 @@ def get_department_workload(db: Database, dept_code: str) -> dict[str, int | flo
         stored = db["departments"].find_one({"dept_code": dept_code}, {"max_capacity": 1})
         capacity = int((stored or {}).get("max_capacity", 20))
     percentage = round((active_tickets / capacity) * 100, 1) if capacity > 0 else 0.0
+    workload_index = round(active_tickets / capacity, 2) if capacity > 0 else 0.0
     return {
         "active_tickets": active_tickets,
         "avg_resolution_hours": average,
         "workload_percentage": percentage,
         "load_status": workload_status(percentage),
+        "workload_index": workload_index,
+        "overloaded": workload_index > 0.8,
     }
 
 
-def run_sla_escalations(db: Database) -> dict[str, int | list[str]]:
+URGENCY_LABELS = {
+    "E": "Critical",
+    "A1": "High",
+    "A2": "Medium",
+    "A3": "Low",
+}
+
+
+def get_admin_stats(db: Database) -> dict[str, Any]:
+    """Calculate dashboard KPIs directly from complaint and department records."""
+    complaints = db["complaints"]
+    total_tickets = complaints.count_documents({})
+    status_counts = {
+        status: complaints.count_documents({"status": status})
+        for status in ("Open", "In Progress", "Resolved")
+    }
+    stats: dict[str, Any] = {
+        "total_tickets": total_tickets,
+        "open_tickets": status_counts["Open"],
+        "in_progress_tickets": status_counts["In Progress"],
+        "resolved_tickets": status_counts["Resolved"],
+        "critical_open_count": complaints.count_documents({
+            "urgency_code": "E", "status": {"$ne": "Resolved"},
+        }),
+        "duplicate_count": complaints.count_documents({"is_duplicate": True}),
+        "escalated_count": complaints.count_documents({"escalated": True}),
+        "by_department": [],
+        "by_urgency": [],
+    }
+    for dept_code, _, _ in DEPARTMENTS:
+        workload = get_department_workload(db, dept_code)
+        stats["by_department"].append({
+            "department": dept_code,
+            "count": complaints.count_documents({"department": dept_code}),
+            "active": workload["active_tickets"],
+            "workload_index": workload["workload_index"],
+            "overloaded": workload["overloaded"],
+        })
+    for urgency_code, urgency_label in URGENCY_LABELS.items():
+        stats["by_urgency"].append({
+            "urgency_code": urgency_code,
+            "urgency_label": urgency_label,
+            "count": complaints.count_documents({"urgency_code": urgency_code}),
+        })
+    return stats
+
+
+def run_sla_escalations(
+    db: Database,
+    *,
+    ticket_ids: list[str] | None = None,
+) -> dict[str, int | list[str]]:
     """Upgrade overdue unresolved tickets without ever lowering their level."""
     now = datetime.now(timezone.utc)
+    overdue_query: dict[str, Any] = {
+        "status": {"$in": list(ACTIVE_STATUSES)},
+        "sla_deadline": {"$type": "date", "$lt": now},
+    }
+    if ticket_ids is not None:
+        overdue_query["ticket_id"] = {"$in": ticket_ids}
     overdue = list(db["complaints"].find(
-        {
-            "status": {"$in": list(ACTIVE_STATUSES)},
-            "sla_deadline": {"$type": "date", "$lt": now},
-        },
+        overdue_query,
         {
             "_id": 0,
             "ticket_id": 1,

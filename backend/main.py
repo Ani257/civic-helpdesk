@@ -7,12 +7,14 @@ Hosted: uvicorn backend.main:app --host 0.0.0.0 --port 8000
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pymongo.errors import PyMongoError
+from starlette.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 load_dotenv()
@@ -48,6 +50,9 @@ app.include_router(complaints.router)
 app.include_router(admin.router)
 app.include_router(departments.router)
 
+FRONTEND_DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+FRONTEND_INDEX = FRONTEND_DIST / "index.html"
+
 
 @app.exception_handler(PyMongoError)
 async def database_error_handler(request, exc):
@@ -59,3 +64,33 @@ async def database_error_handler(request, exc):
 def health():
     ping_database()
     return {"status": "ok", "database": "connected"}
+
+
+def configure_spa_serving(application: FastAPI, dist_dir: Path) -> bool:
+    """Mount a built frontend if present; otherwise leave the API-only app intact."""
+    index_file = dist_dir / "index.html"
+    if not index_file.is_file():
+        return False
+    assets_dir = dist_dir / "assets"
+    if assets_dir.is_dir():
+        application.mount(
+            "/assets",
+            StaticFiles(directory=str(assets_dir)),
+            name="frontend-assets",
+        )
+
+    def serve_spa(path: str):
+        if path == "api" or path.startswith("api/"):
+            return JSONResponse(status_code=404, content={"detail": "Not Found"})
+        return FileResponse(index_file)
+
+    application.add_api_route(
+        "/{path:path}",
+        serve_spa,
+        methods=["GET"],
+        include_in_schema=False,
+    )
+    return True
+
+
+configure_spa_serving(app, FRONTEND_DIST)

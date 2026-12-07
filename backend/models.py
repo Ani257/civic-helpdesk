@@ -71,6 +71,41 @@ class ManualEscalationResponse(BaseModel):
     ticket: Complaint
 
 
+class DepartmentWorkloadSummary(BaseModel):
+    department: DepartmentCode
+    count: int
+    active: int
+    workload_index: float
+    overloaded: bool
+
+
+class UrgencySummary(BaseModel):
+    urgency_code: Literal["E", "A1", "A2", "A3"]
+    urgency_label: Literal["Critical", "High", "Medium", "Low"]
+    count: int
+
+
+class AdminStats(BaseModel):
+    total_tickets: int
+    open_tickets: int
+    in_progress_tickets: int
+    resolved_tickets: int
+    critical_open_count: int
+    duplicate_count: int
+    escalated_count: int
+    by_department: list[DepartmentWorkloadSummary]
+    by_urgency: list[UrgencySummary]
+
+
+class EscalationCheckResponse(BaseModel):
+    escalated_count: int
+    ticket_ids: list[str]
+
+
+class SimulateSlaBreachResponse(BaseModel):
+    ticket: Complaint
+
+
 class AdminLogin(BaseModel):
     passcode: str = Field(repr=False)
 
@@ -84,3 +119,5 @@ class Department(BaseModel):
     avg_resolution_hours: float
     workload_percentage: float
     load_status: Literal["Normal", "High", "Overloaded"]
+    workload_index: float
+    overloaded: bool
