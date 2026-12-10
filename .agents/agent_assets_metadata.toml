@@ -1,0 +1,16 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "Vojxlgy9fGiF8fJDFky3Z"
+uri = "file://backend/verification-output.txt"
+type = "text"
+title = "Full Objective 1–4 verification output"
+description = "Complete stdout/stderr from the successful live API and MongoDB Atlas verification run, including real Gemini Kannada/Hindi routing, rejection, duplicates, workload, escalation, and fallback checks."
+logical_id = "9020b9fc-fc32-4794-b784-8c3dcc044000"
+content_hash = "sha256:b6f2fd56c83ab3e8e5199720464ef20a19db6846d7a0e8bbe173712e3bcf0844"
+size = 24925
+mtime_ms = 1796266745076
+storage_uri = "gcs://replit-rams-assets-sisko/rams/assets/repl:bdc1bcf1-bcac-4c6a-b461-2242a93b9002/9020b9fc-fc32-4794-b784-8c3dcc044000/5c40f343-2805-49f8-b8bc-189df486d017"
+storage_version_token = "1796266791883712"
+content_type = "text/plain"

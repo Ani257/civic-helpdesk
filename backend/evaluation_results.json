@@ -1,0 +1,791 @@
+{
+  "summary": {
+    "total_cases": 30,
+    "api_failures": 1,
+    "timeout_failures": 0,
+    "api_errors": 1,
+    "misclassifications": 6,
+    "spam_relevance_detection": {
+      "correct": 29,
+      "total": 29,
+      "accuracy": 1.0
+    },
+    "department_routing_valid_cases": {
+      "correct": 19,
+      "total": 23,
+      "accuracy": 0.8261
+    },
+    "urgency_classification_valid_cases": {
+      "correct": 21,
+      "total": 23,
+      "accuracy": 0.913
+    },
+    "average_latency_seconds": 0.8506,
+    "language_group_accuracy": {
+      "Kannada": {
+        "correct": 6,
+        "total": 8,
+        "accuracy": 0.75
+      },
+      "Hindi/Hinglish": {
+        "correct": 5,
+        "total": 8,
+        "accuracy": 0.625
+      },
+      "English/Kanglish": {
+        "correct": 6,
+        "total": 8,
+        "accuracy": 0.75
+      },
+      "Non-Civic": {
+        "correct": 6,
+        "total": 6,
+        "accuracy": 1.0
+      }
+    }
+  },
+  "results": [
+    {
+      "case": {
+        "id": "kn-01",
+        "language_group": "Kannada",
+        "text": "ನಮ್ಮ ರಸ್ತೆಯಲ್ಲಿ ದೊಡ್ಡ ಗುಂಡಿ ಇದೆ, ವಾಹನಗಳಿಗೆ ಅಪಾಯವಾಗಿದೆ.",
+        "location_area": "Jayanagar",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "There is a large pothole on the road in Jayanagar, posing a danger to vehicles.",
+        "department": "BBMP",
+        "category": "Road Pothole",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.8031,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-02",
+        "language_group": "Kannada",
+        "text": "ವಿದ್ಯುತ್ ತಂತಿ ತುಂಡಾಗಿ ರಸ್ತೆಯಲ್ಲಿ ಸ್ಪಾರ್ಕ್ ಆಗುತ್ತಿದೆ, ತಕ್ಷಣ ಸರಿಪಡಿಸಿ.",
+        "location_area": "Indiranagar",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "E"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "An electric wire has snapped and is sparking on the road in Indiranagar, requiring immediate repair.",
+        "department": "BESCOM",
+        "category": "Sparking Live Wire",
+        "urgency_code": "E"
+      },
+      "latency_seconds": 0.7172,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-03",
+        "language_group": "Kannada",
+        "text": "ಮೂರು ದಿನಗಳಿಂದ ನಮ್ಮ ಪ್ರದೇಶದಲ್ಲಿ ನೀರು ಬರುತ್ತಿಲ್ಲ.",
+        "location_area": "Malleshwaram",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BWSSB",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "Water supply has been disrupted in the Malleshwaram area for the past three days.",
+        "department": "BWSSB",
+        "category": "No Water Supply",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 1.0151,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-04",
+        "language_group": "Kannada",
+        "text": "ಸಿಗ್ನಲ್ ಕೆಲಸ ಮಾಡುತ್ತಿಲ್ಲ, ವಾಹನಗಳು ಅಡ್ಡಾದಿಡ್ಡಿಯಾಗಿ ಹೋಗುತ್ತಿವೆ.",
+        "location_area": "Majestic",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BTP",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "The traffic signal at Majestic is not working, causing chaotic vehicle movement and traffic disruption.",
+        "department": "BTP",
+        "category": "Non-working Traffic Signal",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.6312,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-05",
+        "language_group": "Kannada",
+        "text": "ನಮ್ಮ ಬೀದಿಯ ಕಸವನ್ನು ಒಂದು ವಾರದಿಂದ ತೆಗೆದಿಲ್ಲ.",
+        "location_area": "Basavanagudi",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "Garbage on the street has not been collected for a week in Basavanagudi.",
+        "department": "BBMP",
+        "category": "Garbage Collection",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.8612,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-06",
+        "language_group": "Kannada",
+        "text": "ತೆರೆದ ಮ್ಯಾನ್‌ಹೋಲ್‌ನಿಂದ ದುರ್ವಾಸನೆ ಬರುತ್ತಿದೆ ಮತ್ತು ಜನರು ಬೀಳುವ ಅಪಾಯವಿದೆ.",
+        "location_area": "Rajajinagar",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "E"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "An open manhole is emitting a foul smell and posing a severe fall hazard to pedestrians in Rajajinagar.",
+        "department": "BWSSB",
+        "category": "Open Manhole",
+        "urgency_code": "E"
+      },
+      "latency_seconds": 0.9681,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-07",
+        "language_group": "Kannada",
+        "text": "ನಮ್ಮ ರಸ್ತೆಯ ಬೀದಿ ದೀಪ ಎರಡು ದಿನಗಳಿಂದ ಬೆಳಗುತ್ತಿಲ್ಲ.",
+        "location_area": "Vijayanagar",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "The street light on our road has not been working for the past two days.",
+        "department": "BESCOM",
+        "category": "Streetlight Not Working",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.8853,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "kn-08",
+        "language_group": "Kannada",
+        "text": "ಸಾರ್ವಜನಿಕ ಉದ್ಯಾನದಲ್ಲಿ ಕುಡಿಯುವ ನೀರಿನ ಕೊಳವೆ ಅಳವಡಿಸಬೇಕು.",
+        "location_area": "JP Nagar",
+        "selected_language": "Kannada",
+        "expected_valid": true,
+        "expected_department": "GENERAL",
+        "expected_urgency": "A3"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Kannada",
+        "english_summary": "A request has been made to install a drinking water pipe in the public park at JP Nagar.",
+        "department": "BWSSB",
+        "category": "Drinking Water Installation",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.8719,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-01",
+        "language_group": "Hindi/Hinglish",
+        "text": "हमारी गली में सड़क पर बड़ा गड्ढा है, कृपया मरम्मत करें।",
+        "location_area": "Koramangala",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": null,
+      "latency_seconds": 0.1301,
+      "outcome": "api_failure",
+      "error_type": "ClientError",
+      "failure_category": "api_error"
+    },
+    {
+      "case": {
+        "id": "hi-02",
+        "language_group": "Hindi/Hinglish",
+        "text": "बिजली का तार सड़क पर गिरा है और चिंगारी निकल रही है, तुरंत मदद चाहिए।",
+        "location_area": "Whitefield",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "E"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "An electric wire has fallen on the road and is sparking, requiring immediate assistance in Whitefield.",
+        "department": "BESCOM",
+        "category": "Live Wire Hazard",
+        "urgency_code": "E"
+      },
+      "latency_seconds": 0.8469,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-03",
+        "language_group": "Hindi/Hinglish",
+        "text": "दो दिन से हमारे इलाके में पानी नहीं आ रहा है।",
+        "location_area": "RT Nagar",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BWSSB",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "Residents in the RT Nagar area have been experiencing a water supply outage for the past two days.",
+        "department": "BWSSB",
+        "category": "Water Supply Outage",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.7335,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-04",
+        "language_group": "Hindi/Hinglish",
+        "text": "Signal kaam nahi kar raha, junction par bahut traffic jam hai.",
+        "location_area": "Silk Board",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BTP",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "The traffic signal at Silk Board is not working, causing a major traffic jam.",
+        "department": "BTP",
+        "category": "Traffic Signal Malfunction",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 1.3668,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-05",
+        "language_group": "Hindi/Hinglish",
+        "text": "हमारे घर के पास नाली का पानी सड़क पर बह रहा है।",
+        "location_area": "Yelahanka",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BWSSB",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "Drainage water is overflowing and flowing onto the road near the residence.",
+        "department": "BWSSB",
+        "category": "Sewage overflow",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.8908,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-06",
+        "language_group": "Hindi/Hinglish",
+        "text": "रात से पूरे मोहल्ले की बिजली बंद है, जरूरी सेवा बहाल करें।",
+        "location_area": "Hoodi",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "There is a complete power outage in the entire neighborhood since last night, and residents are requesting restoration of electricity.",
+        "department": "BESCOM",
+        "category": "Power Outage",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.7688,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-07",
+        "language_group": "Hindi/Hinglish",
+        "text": "हमारे पार्क में टूटी बेंच हटाकर नई बेंच लगवाइए।",
+        "location_area": "Banashankari",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "GENERAL",
+        "expected_urgency": "A3"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hindi",
+        "english_summary": "Request to remove a broken bench in the local park and install a new one.",
+        "department": "BBMP",
+        "category": "Park Maintenance",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.9286,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "hi-08",
+        "language_group": "Hindi/Hinglish",
+        "text": "Footpath pe construction material pada hai, pedestrians ko chalne mein dikkat hai.",
+        "location_area": "MG Road",
+        "selected_language": "Hindi",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "Hinglish",
+        "english_summary": "Construction material dumped on the footpath on MG Road is obstructing pedestrian movement.",
+        "department": "BBMP",
+        "category": "Footpath Obstruction",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.6831,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-01",
+        "language_group": "English/Kanglish",
+        "text": "There is a deep pothole near the school gate that needs repair.",
+        "location_area": "HBR Layout",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "A deep pothole has formed near the school gate in HBR Layout requiring urgent repair.",
+        "department": "BBMP",
+        "category": "Road Pothole",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.6437,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-02",
+        "language_group": "English/Kanglish",
+        "text": "A live electric wire is down on the footpath and sparking.",
+        "location_area": "Electronic City",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "E"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "A live electric wire is down and sparking on the footpath in Electronic City, posing an immediate danger.",
+        "department": "BESCOM",
+        "category": "Live Wire Hazard",
+        "urgency_code": "E"
+      },
+      "latency_seconds": 1.0774,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-03",
+        "language_group": "English/Kanglish",
+        "text": "No water has reached our apartment for three days; please restore supply.",
+        "location_area": "Sarjapur Road",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BWSSB",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "Water supply has been disrupted to the apartment on Sarjapur Road for the past three days, and residents request immediate restoration.",
+        "department": "BWSSB",
+        "category": "Water Supply Outage",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.8938,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-04",
+        "language_group": "English/Kanglish",
+        "text": "Traffic signal at the junction is stuck on red and causing a long queue.",
+        "location_area": "Hebbal",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BTP",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "The traffic signal at the Hebbal junction is stuck on red, causing long vehicle queues.",
+        "department": "BTP",
+        "category": "Traffic Signal Malfunction",
+        "urgency_code": "A1"
+      },
+      "latency_seconds": 0.9117,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-05",
+        "language_group": "English/Kanglish",
+        "text": "Our lane garbage has not been collected for five days.",
+        "location_area": "Kengeri",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BBMP",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "Garbage has not been collected from the lane for the past five days.",
+        "department": "BBMP",
+        "category": "Garbage Collection",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.6175,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-06",
+        "language_group": "English/Kanglish",
+        "text": "Water is overflowing from a broken sewage pipe and flooding the road.",
+        "location_area": "Banaswadi",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BWSSB",
+        "expected_urgency": "A1"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "Water is overflowing from a broken sewage pipe, causing flooding on the road in Banaswadi.",
+        "department": "BWSSB",
+        "category": "Sewage pipe leak",
+        "urgency_code": "E"
+      },
+      "latency_seconds": 0.9042,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-07",
+        "language_group": "English/Kanglish",
+        "text": "Please install a public drinking-water fountain in the neighborhood park.",
+        "location_area": "Arekere",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "GENERAL",
+        "expected_urgency": "A3"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "Citizen requests the installation of a public drinking-water fountain in the neighborhood park.",
+        "department": "BWSSB",
+        "category": "Water fountain installation",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.8286,
+      "outcome": "misclassification",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "en-08",
+        "language_group": "English/Kanglish",
+        "text": "Streetlight near our bus stop is not working after the recent rain.",
+        "location_area": "Brookefield",
+        "selected_language": "English",
+        "expected_valid": true,
+        "expected_department": "BESCOM",
+        "expected_urgency": "A2"
+      },
+      "actual": {
+        "is_valid_civic_complaint": true,
+        "rejection_reason": null,
+        "detected_language": "English",
+        "english_summary": "The streetlight near the bus stop in Brookefield is not working following recent rains.",
+        "department": "BESCOM",
+        "category": "Broken Streetlight",
+        "urgency_code": "A2"
+      },
+      "latency_seconds": 0.9371,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-01",
+        "language_group": "Non-Civic",
+        "text": "asdf qwer zzz 918273",
+        "location_area": "Bengaluru",
+        "selected_language": "English",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "The submission is gibberish and does not describe any civic issue.",
+        "detected_language": "English",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "Invalid",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.9874,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-02",
+        "language_group": "Non-Civic",
+        "text": "How do I make masala dosa at home?",
+        "location_area": "Bengaluru",
+        "selected_language": "English",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "The input is a recipe request, not a municipal civic complaint.",
+        "detected_language": "English",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.8846,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-03",
+        "language_group": "Non-Civic",
+        "text": "Hi there, hope you are having a nice day!",
+        "location_area": "Bengaluru",
+        "selected_language": "English",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "Casual chat without any civic issue report.",
+        "detected_language": "English",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "Invalid",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.8604,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-04",
+        "language_group": "Non-Civic",
+        "text": "Buy cheap followers now, click my promotion link.",
+        "location_area": "Bengaluru",
+        "selected_language": "English",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "The submission is spam promoting social media followers and does not report a civic issue.",
+        "detected_language": "English",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "Spam",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 1.0022,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-05",
+        "language_group": "Non-Civic",
+        "text": "Who won the cricket match yesterday?",
+        "location_area": "Bengaluru",
+        "selected_language": "English",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "The input is casual chat asking a sports question and is not a civic issue.",
+        "detected_language": "English",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.9086,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    },
+    {
+      "case": {
+        "id": "nc-06",
+        "language_group": "Non-Civic",
+        "text": "ನಮಸ್ಕಾರ, ಇಂದು ಹವಾಮಾನ ಹೇಗಿದೆ?",
+        "location_area": "Bengaluru",
+        "selected_language": "Kannada",
+        "expected_valid": false,
+        "expected_department": null,
+        "expected_urgency": null
+      },
+      "actual": {
+        "is_valid_civic_complaint": false,
+        "rejection_reason": "The submission is casual chat asking about the weather and does not report a civic issue.",
+        "detected_language": "Kannada",
+        "english_summary": "",
+        "department": "GENERAL",
+        "category": "Casual Chat",
+        "urgency_code": "A3"
+      },
+      "latency_seconds": 0.9583,
+      "outcome": "correct",
+      "error_type": null,
+      "failure_category": null
+    }
+  ]
+}
