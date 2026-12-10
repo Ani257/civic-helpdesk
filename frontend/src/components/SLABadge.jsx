@@ -1,39 +1,79 @@
-import { Clock, Calendar } from 'lucide-react'
+import { Clock, AlertTriangle, CheckCircle2 } from 'lucide-react';
 
-export function SLABadge({ sla_hours, sla_deadline, showOverdue = true, status }) {
-  const isResolved = status === 'Resolved';
-  const overdue = showOverdue && sla_deadline && !isResolved ? new Date() > new Date(sla_deadline) : false
-  const deadline = sla_deadline ? new Date(sla_deadline).toLocaleString() : 'N/A'
+export function formatLocalDateTime(dateString) {
+  if (!dateString) return 'Not set';
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return 'Not set';
+  return date.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
-  const hours = sla_hours ? `${sla_hours}` : 'N/A'
+export function getSlaRemainingLabel(slaDeadline, status) {
+  if (!slaDeadline) return null;
+  if (status === 'Resolved') return { text: 'Resolved', overdue: false };
+  const diffMs = new Date(slaDeadline).getTime() - Date.now();
+  if (Number.isNaN(diffMs)) return null;
+  if (diffMs <= 0) {
+    const overdueHrs = Math.max(1, Math.round(Math.abs(diffMs) / 3600000));
+    return { text: `Overdue by ${overdueHrs}h`, overdue: true };
+  }
+  const mins = Math.round(diffMs / 60000);
+  if (mins < 60) {
+    return { text: `${mins}m remaining`, overdue: false };
+  }
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return { text: remMins > 0 ? `${hrs}h ${remMins}m left` : `${hrs}h left`, overdue: false };
+}
 
-  const baseClasses = 'inline-flex items-center rounded px-3 py-1.5 text-sm gap-1.5'
-  const badgeClasses = 'flex items-center gap-1.5'
+export function SLABadge({ sla_hours, sla_deadline, status }) {
+  const remaining = getSlaRemainingLabel(sla_deadline, status);
+  const isOverdue = remaining?.overdue;
 
-  const overdueBadge = overdue ? (
-    <span className="bg-red-100 text-red-800 text-xs rounded px-1.5 py-0.5">
-      OVERDUE
-    </span>
-  ) : null
-
-  const hourBadge = sla_hours ? (
-    <span className="bg-gray-100 text-gray-700 text-xs rounded px-2 py-0.5">
-      {hours}h
-    </span>
-  ) : null
+  if (!sla_hours && !sla_deadline) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-full font-medium">
+        <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+        SLA Pending
+      </span>
+    );
+  }
 
   return (
-    <div className={baseClasses}>
-      {hourBadge}
-      <span className="text-gray-600">
-        SLA: {hours}
-      </span>
-      {deadline !== 'N/A' && (
-        <span className="ml-2 text-gray-500 text-xs">
-          ({deadline})
+    <div className="flex flex-wrap items-center gap-2">
+      {sla_hours && (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+          <Clock className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+          {sla_hours}h SLA
         </span>
       )}
-      {overdueBadge}
+      {remaining && (
+        <span
+          className={`inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border ${
+            status === 'Resolved'
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : isOverdue
+              ? 'bg-rose-50 text-rose-700 border-rose-200'
+              : 'bg-sky-50 text-sky-700 border-sky-200'
+          }`}
+        >
+          {status === 'Resolved' ? (
+            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : isOverdue ? (
+            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : (
+            <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+          {remaining.text}
+        </span>
+      )}
     </div>
-  )
+  );
 }
+
+export default SLABadge;

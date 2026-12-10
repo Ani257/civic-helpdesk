@@ -1,72 +1,183 @@
-import { mockApi } from './mocks/mockApi.js';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+const PASSCODE_STORAGE_KEY = 'adminPasscode';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000';
-// Only use mock mode when explicitly enabled via VITE_USE_MOCK=true
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+export function getStoredAdminPasscode() {
+  try {
+    return sessionStorage.getItem(PASSCODE_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
 
-// Real API functions
+export function setStoredAdminPasscode(passcode) {
+  try {
+    if (passcode) {
+      sessionStorage.setItem(PASSCODE_STORAGE_KEY, passcode);
+    } else {
+      sessionStorage.removeItem(PASSCODE_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function clearStoredAdminPasscode() {
+  setStoredAdminPasscode('');
+}
+
+function formatErrorDetail(detail, status) {
+  if (typeof detail === 'string' && detail.trim()) {
+    return detail.trim();
+  }
+  if (Array.isArray(detail) && detail.length > 0) {
+    return detail
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        const field = Array.isArray(item?.loc)
+          ? item.loc.filter((part) => part !== 'body').join('.')
+          : '';
+        const msg = item?.msg || item?.message || JSON.stringify(item);
+        return field ? `${field}: ${msg}` : msg;
+      })
+      .join('; ');
+  }
+  if (detail && typeof detail === 'object') {
+    return detail.message || detail.error || JSON.stringify(detail);
+  }
+  return `Request failed with status ${status}`;
+}
+
 async function request(endpoint, options = {}) {
-  const url = `${API_BASE}${endpoint}`;
-  const config = {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
+  const { requireAdmin = false, headers = {}, body, ...rest } = options;
+  const finalHeaders = {
+    Accept: 'application/json',
+    ...headers,
   };
 
-  if (config.body && typeof config.body === 'object') {
-    config.body = JSON.stringify(config.body);
+  if (body !== undefined) {
+    finalHeaders['Content-Type'] = 'application/json';
   }
 
+  if (requireAdmin) {
+    const passcode = getStoredAdminPasscode();
+    if (passcode && !finalHeaders['X-Admin-Passcode']) {
+      finalHeaders['X-Admin-Passcode'] = passcode;
+    }
+  }
+
+  const url = `${API_BASE}${endpoint}`;
+
   try {
-    const response = await fetch(url, config);
-    const data = await response.json();
+    const response = await fetch(url, {
+      ...rest,
+      headers: finalHeaders,
+      body: body !== undefined && typeof body === 'object' ? JSON.stringify(body) : body,
+    });
+
+    const contentType = response.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const data = isJson ? await response.json() : await response.text();
 
     if (!response.ok) {
-      // Handle FastAPI validation errors (data.detail can be string, array, or object)
-      let errorMessage = `HTTP ${response.status}`;
-
-      if (typeof data.detail === 'string') {
-        errorMessage = data.detail;
-      } else if (Array.isArray(data.detail)) {
-        errorMessage = data.detail.map(err => {
-          if (err.msg) return err.msg;
-          if (err.message) return err.message;
-          return JSON.stringify(err);
-        }).join('; ');
-      } else if (data.detail && typeof data.detail === 'object') {
-        errorMessage = data.detail.message || data.detail.error || JSON.stringify(data.detail);
-      }
-
-      const error = new Error(errorMessage);
+      const detail = isJson && data && typeof data === 'object' ? data.detail : data;
+      const error = new Error(formatErrorDetail(detail, response.status));
       error.status = response.status;
-      error.detail = data.detail;
+      error.detail = detail;
       throw error;
     }
 
     return data;
   } catch (error) {
-    if (error instanceof TypeError && error.message.includes('fetch')) {
-      throw new Error('Network error: Cannot connect to server');
+    if (error instanceof TypeError) {
+      throw new Error('Network error: Unable to reach the civic helpdesk server.');
     }
     throw error;
   }
 }
 
-const realApi = {
-  getHealth: () => request('/api/health'),
-  getDepartments: () => request('/api/departments'),
-  submitComplaint: (data) => request('/api/complaints', { method: 'POST', body: data }),
-  getComplaint: (ticketId) => request(`/api/complaints/${ticketId}`),
-  adminLogin: (passcode) => request('/api/admin/login', { method: 'POST', body: { passcode } }),
-  getAdminComplaints: (passcode) => request('/api/admin/complaints', { headers: { 'X-Admin-Passcode': passcode } }),
-  updateComplaintStatus: (ticketId, status, passcode) => request(`/api/admin/complaints/${ticketId}/status`, { method: 'PATCH', headers: { 'X-Admin-Passcode': passcode }, body: { status } }),
-  escalateComplaint: (ticketId, passcode) => request(`/api/admin/complaints/${ticketId}/escalate`, { method: 'POST', headers: { 'X-Admin-Passcode': passcode } }),
-  runEscalations: (passcode) => request('/api/admin/escalations/run', { method: 'POST', headers: { 'X-Admin-Passcode': passcode } }),
-};
+export async function getHealth() {
+  return request('/api/health');
+}
 
-// Export the appropriate API based on mode
-export const api = USE_MOCK ? mockApi : realApi;
+export async function getDepartments() {
+  const data = await request('/api/departments');
+  if (!Array.isArray(data)) return [];
+  return data.map((dept) => ({
+    ...dept,
+    name: dept.name || dept.dept_name || dept.dept_code,
+    description: dept.description || dept.handles || '',
+  }));
+}
+
+export async function submitComplaint(payload) {
+  return request('/api/complaints', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function getComplaint(ticketId) {
+  return request(`/api/complaints/${encodeURIComponent(ticketId.trim())}`);
+}
+
+export async function adminLogin(passcode) {
+  return request('/api/admin/login', {
+    method: 'POST',
+    body: { passcode },
+  });
+}
+
+export async function getAdminStats() {
+  return request('/api/admin/stats', { requireAdmin: true });
+}
+
+export async function getAdminComplaints(filters = {}) {
+  const params = new URLSearchParams();
+  for (const key of ['department', 'urgency_code', 'status', 'q']) {
+    const raw = filters[key];
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      params.set(key, raw.trim());
+    }
+  }
+  const query = params.toString();
+  return request(`/api/admin/complaints${query ? `?${query}` : ''}`, {
+    requireAdmin: true,
+  });
+}
+
+export async function updateComplaintStatus(ticketId, status) {
+  return request(`/api/admin/complaints/${encodeURIComponent(ticketId)}/status`, {
+    method: 'PATCH',
+    requireAdmin: true,
+    body: { status },
+  });
+}
+
+export async function runEscalationCheck() {
+  return request('/api/admin/run-escalation-check', {
+    method: 'POST',
+    requireAdmin: true,
+  });
+}
+
+export async function simulateSlaBreach(ticketId) {
+  return request(`/api/admin/simulate-sla-breach/${encodeURIComponent(ticketId)}`, {
+    method: 'POST',
+    requireAdmin: true,
+  });
+}
+
+export const api = {
+  getHealth,
+  getDepartments,
+  submitComplaint,
+  getComplaint,
+  adminLogin,
+  getAdminStats,
+  getAdminComplaints,
+  updateComplaintStatus,
+  runEscalationCheck,
+  simulateSlaBreach,
+};
 
 export default api;

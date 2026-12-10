@@ -1,25 +1,37 @@
-import { AlertTriangle, Link } from 'lucide-react'
+import { Link } from 'react-router-dom';
+import { CopyCheck, ArrowUpRight } from 'lucide-react';
 
 export function DuplicateWarning({ is_duplicate, duplicate_of }) {
   if (!is_duplicate || !duplicate_of) {
-    return null
+    return null;
   }
 
   return (
-    <div className="bg-red-50 border border-red-200 text-red-800 rounded-lg w-full p-4 my-4" role="alert">
+    <div
+      className="rounded-xl bg-amber-50 border border-amber-200/90 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+      role="status"
+    >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="w-5 h-5 mt-0.5 flex-shrink-0 text-red-500" aria-hidden="true" />
+        <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+          <CopyCheck className="w-5 h-5" aria-hidden="true" />
+        </div>
         <div>
-          <p className="font-medium">Duplicate Complaint</p>
-          <p className="text-sm mt-1">
-            This complaint appears to be a duplicate of <a
-              href={`/track/${duplicate_of}`}
-              className="text-red-600 underline hover:text-red-700"
-            >Ticket {duplicate_of}</a>{' '}
-            submitted with the same location and similar description.
+          <p className="text-sm font-bold text-amber-900">Linked to Existing Master Ticket</p>
+          <p className="text-xs text-amber-800 mt-0.5 leading-relaxed">
+            A similar active complaint was already reported in this area. Your report is recorded and linked to{' '}
+            <span className="font-mono font-semibold">{duplicate_of}</span> to accelerate resolution.
           </p>
         </div>
       </div>
+      <Link
+        to={`/track?id=${encodeURIComponent(duplicate_of)}`}
+        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold whitespace-nowrap transition-colors shrink-0"
+      >
+        <span>View {duplicate_of}</span>
+        <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+      </Link>
     </div>
-  )
+  );
 }
+
+export default DuplicateWarning;

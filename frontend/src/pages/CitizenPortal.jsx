@@ -1,667 +1,697 @@
-import { useState, useRef, useEffect } from 'react';
-import { Send, Loader2, AlertCircle, CheckCircle, Copy, FileText, Check, Shield, MapPin, Building2, Globe, Mic } from 'lucide-react';
-import api from '../api';
-import StatusBadge from '../components/StatusBadge';
-import LanguageSelector from '../components/LanguageSelector';
+import { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Send,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  Check,
+  MapPin,
+  Building2,
+  Globe,
+  Mic,
+  Sparkles,
+  ArrowRight,
+  Clock,
+  UserCheck,
+  AlertTriangle,
+  ShieldCheck,
+  FileSearch,
+  MessageSquareText,
+} from 'lucide-react';
+import { getDepartments, submitComplaint } from '../api';
 import VoiceInput from '../components/VoiceInput';
 import SampleComplaintChips from '../components/SampleComplaintChips';
-import { AISummaryCard } from '../components/AISummaryCard';
-import { UrgencyBadge } from '../components/UrgencyBadge';
-import { SLABadge } from '../components/SLABadge';
+import PriorityBadge from '../components/PriorityBadge';
+import StatusBadge from '../components/StatusBadge';
+import { SLABadge, formatLocalDateTime } from '../components/SLABadge';
 import { RejectionCard } from '../components/RejectionCard';
+import { DuplicateWarning } from '../components/DuplicateWarning';
 
-const DEPARTMENTS = [
-  { code: 'GENERAL', name: 'General Civic Services', description: 'Other public civic issues' },
-  { code: 'BBMP', name: 'Bruhat Bengaluru Mahanagara Palike', description: 'Roads, potholes, garbage, drainage, footpaths, trees' },
-  { code: 'BESCOM', name: 'Bengaluru Electricity Supply Company', description: 'Power cuts, fallen electric wires, transformer sparks, streetlights' },
-  { code: 'BWSSB', name: 'Bangalore Water Supply and Sewerage Board', description: 'Water supply, pipe leaks, sewage overflow, water contamination' },
-  { code: 'BTP', name: 'Bengaluru Traffic Police', description: 'Traffic signals, traffic hazards, road obstructions' },
+const LANGUAGES = [
+  { id: 'English', nativeLabel: 'English', locale: 'en-IN', badge: 'EN' },
+  { id: 'Kannada', nativeLabel: 'ಕನ್ನಡ', locale: 'kn-IN', badge: 'ಕನ್ನಡ' },
+  { id: 'Hindi', nativeLabel: 'हिन्दी', locale: 'hi-IN', badge: 'हिन्दी' },
+];
+
+const FALLBACK_DEPARTMENTS = [
+  { dept_code: 'BBMP', name: 'Bruhat Bengaluru Mahanagara Palike', description: 'Roads, potholes, garbage, drainage, footpaths, trees' },
+  { dept_code: 'BESCOM', name: 'Bengaluru Electricity Supply Company', description: 'Power cuts, fallen electric wires, transformer sparks, streetlights' },
+  { dept_code: 'BWSSB', name: 'Bangalore Water Supply and Sewerage Board', description: 'Water supply, pipe leaks, sewage overflow, water contamination' },
+  { dept_code: 'BTP', name: 'Bengaluru Traffic Police', description: 'Traffic signals, traffic hazards, road obstructions' },
+  { dept_code: 'GENERAL', name: 'General Civic Services', description: 'Other public civic issues' },
 ];
 
 const PLACEHOLDERS = {
-  English: 'Describe the civic issue in detail (e.g., "Large pothole on MG Road near Metro station")',
-  Kannada: 'ನಗರಸಮಸ್ಯ ವಿವರಿಸಿ (ಉದಾ: ಮೆಟ್ರೊ ಗುಂಡು)',
-  Hindi: 'नगर समस्या वर्णन करें (उदाहरण: मेट्रो गड्ढा)',
+  English: 'Describe the civic issue clearly (e.g., "Live wire sparking near Jayanagar 4th Block bus stop" or "No water supply for 2 days")...',
+  Kannada: 'ನಾಗರಿಕ ಸಮಸ್ಯೆಯನ್ನು ವಿವರಿಸಿ (ಉದಾ: "ಜಯನಗರದಲ್ಲಿ ವಿದ್ಯುತ್ ತಂತಿ ಕೆಳಗೆ ಬಿದ್ದಿದೆ" ಅಥವಾ "ರಸ್ತೆಯಲ್ಲಿ ದೊಡ್ಡ ಗುಂಡಿ ಇದೆ")...',
+  Hindi: 'नागरिक समस्या का विवरण लिखें (उदा: "सड़क पर बिजली का तार गिरा है" या "दो दिनों से पानी नहीं आ रहा है")...',
 };
 
 const LOCATION_PLACEHOLDERS = {
-  English: 'e.g., Koramangala, Whitefield, MG Road',
-  Kannada: 'ಉದಾ: ಕೊರಮಂಗಲ, ವೈಟ್‌ಫೀಲ್ಡ್',
-  Hindi: 'उदाहरण: कोरमंगला, व्हाइटफील्ड',
-};
-
-const LOCALES = {
-  English: 'en-IN',
-  ಕನ್ನಡ: 'kn-IN',
-  हिन्दी: 'hi-IN',
-};
-
-// Map locale codes to English language names (what backend expects)
-const LOCALE_TO_ENGLISH_NAME = {
-  'en-IN': 'English',
-  'kn-IN': 'Kannada',
-  'hi-IN': 'Hindi',
+  English: 'e.g., Jayanagar 4th Block, Koramangala, Whitefield',
+  Kannada: 'ಉದಾ: ಜಯನಗರ, ಕೊರಮಂಗಲ, ವೈಟ್‌ಫೀಲ್ಡ್, ಮಲ್ಲೇಶ್ವರಂ',
+  Hindi: 'उदा: जयनगर, कोरमंगला, व्हाइटफील्ड, मल्लेश्वरम',
 };
 
 export default function CitizenPortal() {
-  const [formData, setFormData] = useState({
-    text: '',
-    location_area: 'Bengaluru',
-    department: 'GENERAL',
-  });
-  const [selectedLanguage, setSelectedLanguage] = useState('English');
-  const [selectedLocale, setSelectedLocale] = useState('en-IN');
-  const [inputMode, setInputMode] = useState('text'); // 'text' | 'voice'
-  const [voiceContributed, setVoiceContributed] = useState(false);
-  const [voiceError, setVoiceError] = useState('');
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(null);
-  const [rejection, setRejection] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [submittedTicket, setSubmittedTicket] = useState(null);
-  const [copied, setCopied] = useState(false);
-  const [departments, setDepartments] = useState([]);
-  const textareaRef = useRef(null);
+  const [selectedLang, setSelectedLang] = useState(LANGUAGES[0]);
+  const [text, setText] = useState('');
+  const [locationArea, setLocationArea] = useState('Bengaluru');
+  const [department, setDepartment] = useState('GENERAL');
+  const [inputMode, setInputMode] = useState('text');
+  const [voiceUsed, setVoiceUsed] = useState(false);
 
-  // Load department workload on mount
+  const [departments, setDepartments] = useState(FALLBACK_DEPARTMENTS);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [voiceError, setVoiceError] = useState('');
+  const [rejection, setRejection] = useState(null);
+  const [acceptedResult, setAcceptedResult] = useState(null);
+  const [copiedId, setCopiedId] = useState(false);
+
+  const formRef = useRef(null);
+  const confirmationRef = useRef(null);
+
   useEffect(() => {
-    const loadDepartments = async () => {
-      try {
-        const deptData = await api.getDepartments();
-        setDepartments(deptData);
-      } catch (err) {
-        // Silently fail - workload is optional enhancement
-        console.debug('Could not load department workload:', err.message);
-      }
+    let active = true;
+    getDepartments()
+      .then((data) => {
+        if (active && Array.isArray(data) && data.length > 0) {
+          setDepartments(data);
+        }
+      })
+      .catch(() => {
+        // Keep static fallback descriptions cleanly
+      });
+    return () => {
+      active = false;
     };
-    loadDepartments();
   }, []);
 
-  // Handle language change
-  const handleLanguageChange = (locale, nativeName) => {
-    setSelectedLocale(locale);
-    setSelectedLanguage(nativeName);
+  const handleLanguageSelect = (lang) => {
+    setSelectedLang(lang);
     setVoiceError('');
   };
 
-  // Handle voice transcript
   const handleVoiceTranscript = (transcript) => {
-    if (transcript.trim()) {
-      setFormData(prev => ({
-        ...prev,
-        text: prev.text + (prev.text ? ' ' : '') + transcript
-      }));
-      setInputMode('voice');
-      setVoiceContributed(true);
-      setVoiceError('');
-    }
+    if (!transcript.trim()) return;
+    setText((prev) => (prev.trim() ? `${prev.trim()} ${transcript.trim()}` : transcript.trim()));
+    setInputMode('voice');
+    setVoiceUsed(true);
+    setVoiceError('');
+    setError('');
   };
 
-  // Handle voice error
-  const handleVoiceError = (message) => {
-    setVoiceError(message);
-  };
-
-  // Handle text change - reset input_mode to 'text' only if field was cleared and new text entered
   const handleTextChange = (e) => {
-    const newText = e.target.value;
-    const wasEmpty = !formData.text.trim();
-
-    setFormData(prev => ({ ...prev, text: newText }));
-    if (error) setError('');
-
-    // Reset to 'text' only if field was completely cleared and now has new content
-    if (voiceContributed && wasEmpty && newText.trim()) {
+    const val = e.target.value;
+    setText(val);
+    if (!val.trim()) {
       setInputMode('text');
-      setVoiceContributed(false);
+      setVoiceUsed(false);
+    } else if (!voiceUsed) {
+      setInputMode('text');
     }
-  };
-
-  // Handle other form fields
-  const handleFieldChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
     if (error) setError('');
   };
 
-  // Handle sample complaint selection
   const handleSampleSelect = (sampleText) => {
-    const wasEmpty = !formData.text.trim();
-    setFormData(prev => ({ ...prev, text: sampleText }));
-    if (wasEmpty || !voiceContributed) {
-      setInputMode('text');
-      setVoiceContributed(false);
-    }
-    // If voice already contributed and field not empty, keep 'voice'
+    setText(sampleText);
+    setInputMode('text');
+    setVoiceUsed(false);
+    setRejection(null);
+    setError('');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const trimmed = text.trim();
+    if (trimmed.length < 3) {
+      setError('Please describe your civic issue in at least 3 characters.');
+      return;
+    }
+
+    setLoading(true);
     setError('');
     setVoiceError('');
     setRejection(null);
-    setSuccess(null);
-    setSubmittedTicket(null);
-    setLoading(true);
+    setAcceptedResult(null);
 
     try {
-      // Map locale to English language name (backend expects: English, Kannada, Hindi)
-      const languageForBackend = LOCALE_TO_ENGLISH_NAME[selectedLocale] || 'English';
-
-      const response = await api.submitComplaint({
-        ...formData,
-        selected_language: languageForBackend,
+      const response = await submitComplaint({
+        text: trimmed,
+        location_area: locationArea.trim() || 'Bengaluru',
+        department,
+        selected_language: selectedLang.id,
         input_mode: inputMode,
       });
 
       if (response.accepted === false) {
-        // Rejected complaint - show rejection card, keep form active
         setRejection({
           reason: response.reason,
           message: response.message,
         });
-        // Don't reset form - allow resubmission
       } else {
-        // Successful submission
-        setSubmittedTicket(response.ticket);
-        setSuccess(response.acknowledgement || 'Complaint submitted successfully!');
-        // Reset form after successful submission
-        setFormData({ text: '', location_area: 'Bengaluru', department: 'GENERAL' });
-        setSelectedLanguage('English');
-        setSelectedLocale('en-IN');
+        setAcceptedResult(response);
+        setText('');
+        setLocationArea('Bengaluru');
+        setDepartment('GENERAL');
         setInputMode('text');
-        setVoiceContributed(false);
+        setVoiceUsed(false);
+        setTimeout(() => {
+          confirmationRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
       }
     } catch (err) {
-      setError(err.message || 'Failed to submit complaint. Please try again.');
+      setError(err.message || 'Unable to submit complaint. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  const copyTicketId = () => {
-    if (submittedTicket) {
-      navigator.clipboard.writeText(submittedTicket.ticket_id);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+  const handleCopyTicketId = () => {
+    const id = acceptedResult?.ticket?.ticket_id;
+    if (!id) return;
+    navigator.clipboard?.writeText(id);
+    setCopiedId(true);
+    setTimeout(() => setCopiedId(false), 2000);
   };
 
+  const ticket = acceptedResult?.ticket;
+  const wasAiRerouted =
+    ticket &&
+    ticket.citizen_selected_department &&
+    ticket.department &&
+    ticket.citizen_selected_department !== ticket.department;
+
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Hero Section */}
-      <section className="bg-navy-900 text-white py-12 sm:py-16">
-        <div className="max-w-6xl mx-auto px-4 text-center">
-          <div className="inline-flex items-center gap-2 bg-saffron-500/20 text-saffron-300 px-4 py-2 rounded-full text-sm font-medium mb-6">
-            <Shield className="w-4 h-4" aria-hidden="true" />
-            <span>Bengaluru Civic Helpdesk</span>
-          </div>
-          <h1 className="text-4xl sm:text-5xl font-bold mb-4">Report Civic Issues in Your Language</h1>
-          <p className="text-lg sm:text-xl text-navy-100 max-w-2xl mx-auto mb-8">
-            Submit complaints about potholes, streetlights, water supply, garbage, and traffic issues.
-            Choose your language - English, Kannada, or Hindi - and use voice input if you prefer.
-          </p>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-            <a
-              href="#complaint-form"
-              className="px-8 py-3 bg-saffron-500 text-white font-semibold rounded-lg hover:bg-saffron-600 transition-colors focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:ring-offset-2 focus:ring-offset-navy-900"
-            >
-              Submit a Complaint
-            </a>
-            <a
-              href="/track"
-              className="px-8 py-3 bg-white/10 text-white font-semibold rounded-lg hover:bg-white/20 transition-colors focus:outline-none focus:ring-2 focus:ring-white focus:ring-offset-2 focus:ring-offset-navy-900"
-            >
-              Track Existing Ticket
-            </a>
+    <div className="w-full min-h-screen bg-slate-50">
+      {/* Full-bleed Hero Banner */}
+      <section className="w-full bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white border-b border-slate-800/80">
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-10 lg:py-14">
+          <div className="max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-orange-500/15 border border-orange-500/30 text-orange-300 text-xs font-semibold tracking-wide mb-5">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>AI-Powered Multilingual Municipal Triage · Bengaluru</span>
+            </div>
+
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-[1.12]">
+              Report Civic Issues in{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-amber-300">
+                Your Own Language
+              </span>
+            </h1>
+
+            <p className="mt-4 text-base sm:text-lg text-slate-300 leading-relaxed max-w-2xl">
+              Speak or type in <strong className="text-white font-semibold">Kannada, Hindi, English, Kanglish, or Hinglish</strong>.
+              Gemini AI verifies your report, translates it for city engineers, routes it to the right Bengaluru agency, and assigns a live SLA deadline automatically.
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-3.5">
+              <a
+                href="#complaint-form"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-sm font-bold shadow-lg shadow-orange-600/25 transition-all"
+              >
+                <span>Report an Issue</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </a>
+              <Link
+                to="/track"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-sm font-semibold transition-all"
+              >
+                <FileSearch className="w-4 h-4" aria-hidden="true" />
+                <span>Track Existing Ticket</span>
+              </Link>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Main Content */}
-      <main className="max-w-6xl mx-auto px-4 py-8 -mt-6">
-        <div className="grid lg:grid-cols-3 gap-8">
-          {/* Complaint Form */}
-          <div className="lg:col-span-2" id="complaint-form">
-            {/* Rejected Complaint */}
+      {/* Main 12-Column Workspace */}
+      <main
+        id="complaint-form"
+        ref={formRef}
+        className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 py-8 lg:py-10"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left 8 Columns: Form & Confirmation */}
+          <div className="lg:col-span-8 space-y-6">
+            {/* Rejection Alert */}
             {rejection && (
               <RejectionCard
                 reason={rejection.reason}
                 message={rejection.message}
-                onRetry={() => setRejection(null)}
+                onDismiss={() => setRejection(null)}
               />
             )}
 
-            {/* Successful Submission */}
-            {success && submittedTicket && (
-              <div className="bg-green-50 border border-green-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6 animate-fade-in" role="alert">
-                <div className="flex items-start gap-3 flex-1">
-                  <CheckCircle className="w-5 h-5 text-green-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
-                  <div>
-                    <p className="font-medium text-green-800">{success}</p>
-                    <div className="mt-4 space-y-3">
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Ticket ID:</span>
-                        <div className="flex items-center gap-2 flex-1">
-                          <code className="font-mono text-saffron-700 bg-white px-3 py-1.5 rounded border border-gray-200 flex-1 break-all">{submittedTicket.ticket_id}</code>
-                          <button
-                            onClick={copyTicketId}
-                            className="p-2 text-gray-500 hover:text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                            aria-label={copied ? 'Copied!' : 'Copy ticket ID'}
-                          >
-                            {copied ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4" />}
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Area:</span>
-                        <span className="text-gray-700">{submittedTicket.location_area}</span>
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Department:</span>
-                        <span className="text-gray-700">{submittedTicket.department}</span>
-                        {submittedTicket.department_assignment_source && submittedTicket.department_assignment_source !== 'Citizen Selected' && (
-                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
-                            {submittedTicket.department_assignment_source}
+            {/* Accepted Ticket Confirmation Card */}
+            {acceptedResult && ticket && (
+              <div
+                ref={confirmationRef}
+                className="rounded-2xl bg-white border border-emerald-200 shadow-sm overflow-hidden animate-fade-in"
+                role="status"
+              >
+                <div className="bg-gradient-to-r from-emerald-600 to-teal-600 px-6 py-5 text-white flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <CheckCircle2 className="w-6 h-6 text-emerald-100 shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wider text-emerald-100">
+                        Complaint Registered & Triaged
+                      </p>
+                      <p className="text-base font-bold mt-0.5 font-multilingual">
+                        {acceptedResult.acknowledgement}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <code className="px-3 py-1.5 rounded-lg bg-white/15 border border-white/25 font-mono text-sm font-bold tracking-wide">
+                      {ticket.ticket_id}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyTicketId}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-bold transition-colors"
+                      aria-label="Copy ticket ID"
+                    >
+                      {copiedId ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="p-6 space-y-5">
+                  {/* Conditional Objective 4 Indicators */}
+                  {ticket.is_duplicate === true && (
+                    <DuplicateWarning
+                      is_duplicate={ticket.is_duplicate}
+                      duplicate_of={ticket.duplicate_of}
+                    />
+                  )}
+
+                  {ticket.escalated === true && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 flex items-center gap-2.5 text-rose-800 text-xs font-semibold">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" aria-hidden="true" />
+                      <span>
+                        Escalated to Level {ticket.escalation_level} ({ticket.assigned_officer_role})
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Summary & Original Text */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        AI English Summary
+                      </p>
+                      <p className="text-sm text-slate-800 leading-relaxed">
+                        {ticket.english_summary || 'AI summary unavailable — queued for officer review.'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                        Original Citizen Report ({ticket.detected_language || ticket.selected_language})
+                      </p>
+                      <p className="text-sm text-slate-700 leading-relaxed font-multilingual">
+                        {ticket.original_text}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Key Triage Metadata */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <div className="rounded-xl border border-slate-200/80 p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Routed Agency
+                      </p>
+                      <div className="mt-1.5 flex items-center flex-wrap gap-1.5">
+                        <span className="text-sm font-extrabold text-slate-900">{ticket.department}</span>
+                        {wasAiRerouted && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            AI Re-routed from {ticket.citizen_selected_department}
                           </span>
                         )}
                       </div>
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Status:</span>
-                        <StatusBadge status={submittedTicket.status} size="md" />
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Language:</span>
-                        <span className="text-gray-700">{submittedTicket.selected_language || 'English'}</span>
-                        {submittedTicket.detected_language && (
-                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">
-                            Detected: {submittedTicket.detected_language}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                        <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Input Mode:</span>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-saffron-100 text-saffron-700">
-                          {submittedTicket.input_mode === 'voice' ? (
-                            <>
-                              <Mic className="w-3 h-3 mr-1" aria-hidden="true" />
-                              Voice
-                            </>
-                          ) : (
-                            'Text'
-                          )}
-                        </span>
-                      </div>
-
-                      {/* AI Triage Fields */}
-                      {submittedTicket.category && (
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Category:</span>
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-700">
-                            {submittedTicket.category}
-                          </span>
-                        </div>
-                      )}
-
-                      {submittedTicket.urgency_code && (
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">Urgency:</span>
-                          <UrgencyBadge code={submittedTicket.urgency_code} size="md" />
-                        </div>
-                      )}
-
-                      {submittedTicket.sla_hours && (
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-2 text-sm">
-                          <span className="font-medium text-gray-900 w-24 sm:w-20 flex-shrink-0">SLA:</span>
-                          <SLABadge sla_hours={submittedTicket.sla_hours} sla_deadline={submittedTicket.sla_deadline} status={submittedTicket.status} />
-                        </div>
-                      )}
-
-                      {submittedTicket.english_summary && (
-                        <AISummaryCard summary={submittedTicket.english_summary} />
+                      {ticket.category && (
+                        <p className="text-xs text-slate-500 mt-1">{ticket.category}</p>
                       )}
                     </div>
+
+                    <div className="rounded-xl border border-slate-200/80 p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Priority Level
+                      </p>
+                      <div className="mt-1.5">
+                        <PriorityBadge code={ticket.urgency_code} size="sm" />
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1.5">
+                        Status: <StatusBadge status={ticket.status} size="sm" />
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200/80 p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        SLA Target
+                      </p>
+                      <div className="mt-1.5">
+                        <SLABadge
+                          sla_hours={ticket.sla_hours}
+                          sla_deadline={ticket.sla_deadline}
+                          status={ticket.status}
+                        />
+                      </div>
+                      {ticket.sla_deadline && (
+                        <p className="text-[11px] text-slate-500 mt-1.5">
+                          Due: {formatLocalDateTime(ticket.sla_deadline)}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="rounded-xl border border-slate-200/80 p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                        Assigned Officer
+                      </p>
+                      <p className="mt-1.5 text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <UserCheck className="w-4 h-4 text-orange-600 shrink-0" aria-hidden="true" />
+                        <span>{ticket.assigned_officer_role}</span>
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Area: {ticket.location_area}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Track CTA */}
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100">
+                    <p className="text-xs text-slate-500">
+                      Save your ticket ID to check live progress and SLA updates anytime.
+                    </p>
+                    <Link
+                      to={`/track?id=${encodeURIComponent(ticket.ticket_id)}`}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
+                    >
+                      <span>Track Ticket {ticket.ticket_id}</span>
+                      <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                    </Link>
                   </div>
                 </div>
               </div>
             )}
 
-            {(error || voiceError) && !rejection && (
-              <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-3 mb-6 animate-fade-in" role="alert">
-                <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" aria-hidden="true" />
-                <p className="text-red-800">{error || voiceError}</p>
+            {/* Form Error Banner */}
+            {(error || voiceError) && (
+              <div
+                className="rounded-2xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 animate-fade-in"
+                role="alert"
+              >
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <p className="text-sm font-medium text-rose-800">{error || voiceError}</p>
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8 space-y-6" noValidate>
-              {/* Language Selector */}
-              <LanguageSelector
-                value={selectedLocale}
-                onChange={handleLanguageChange}
-                disabled={loading}
-              />
-
-              {/* Complaint Description */}
-              <div>
-                <label htmlFor="text" className="block text-sm font-medium text-gray-700 mb-2">
-                  Describe the Issue <span className="text-red-500" aria-hidden="true">*</span>
-                </label>
-                <div className="relative">
-                  <textarea
-                    ref={textareaRef}
-                    id="text"
-                    name="text"
-                    required
-                    minLength={3}
-                    rows={5}
-                    value={formData.text}
-                    onChange={handleTextChange}
-                    placeholder={PLACEHOLDERS[selectedLanguage] || PLACEHOLDERS.English}
-                    className={`w-full px-4 py-3 pr-14 border rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors ${error ? 'border-red-300' : 'border-gray-200'}`}
-                    aria-describedby="text-hint"
-                    aria-invalid={!!error}
-                  />
-                  <VoiceInput
-                    locale={selectedLocale}
-                    onTranscript={handleVoiceTranscript}
-                    onError={handleVoiceError}
-                    disabled={loading}
-                  />
+            {/* Main Complaint Form Card */}
+            <form
+              onSubmit={handleSubmit}
+              className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6 sm:p-8 space-y-6"
+              noValidate
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-100">
+                <div>
+                  <h2 className="text-xl font-extrabold text-slate-900">Submit a Civic Complaint</h2>
+                  <p className="text-sm text-slate-500 mt-0.5">
+                    Choose your language, type or dictate, and let AI route it instantly.
+                  </p>
                 </div>
-                <p id="text-hint" className="mt-1.5 text-xs text-gray-500">Minimum 3 characters. Be specific about location and issue.</p>
+
+                {/* Language Selector Pills */}
+                <div
+                  className="inline-flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200/80 self-start"
+                  role="group"
+                  aria-label="Select complaint language"
+                >
+                  {LANGUAGES.map((lang) => {
+                    const active = selectedLang.id === lang.id;
+                    return (
+                      <button
+                        key={lang.id}
+                        type="button"
+                        disabled={loading}
+                        onClick={() => handleLanguageSelect(lang)}
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all font-multilingual ${
+                          active
+                            ? 'bg-slate-900 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                        aria-pressed={active}
+                      >
+                        {lang.nativeLabel}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Sample Complaint Chips */}
-              <SampleComplaintChips
-                language={selectedLanguage}
-                onSelect={handleSampleSelect}
-                disabled={loading}
-              />
+              {/* Complaint Textarea + VoiceInput */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="complaint-text" className="text-sm font-bold text-slate-800">
+                    Describe the Civic Issue <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {inputMode === 'voice' && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-50 text-orange-700 border border-orange-200 text-xs font-semibold">
+                        <Mic className="w-3 h-3" aria-hidden="true" />
+                        Voice Mode
+                      </span>
+                    )}
+                    <VoiceInput
+                      locale={selectedLang.locale}
+                      onTranscript={handleVoiceTranscript}
+                      onError={setVoiceError}
+                      disabled={loading}
+                    />
+                  </div>
+                </div>
 
-              {/* Location & Department */}
-              <div className="grid md:grid-cols-2 gap-6">
+                <textarea
+                  id="complaint-text"
+                  name="text"
+                  rows={5}
+                  required
+                  minLength={3}
+                  value={text}
+                  onChange={handleTextChange}
+                  placeholder={PLACEHOLDERS[selectedLang.id]}
+                  className="w-full px-4 py-3.5 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-slate-900 placeholder-slate-400 text-sm leading-relaxed font-multilingual focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition-all resize-y"
+                />
+
+                {/* Sample Complaint Chips */}
+                <SampleComplaintChips
+                  language={selectedLang.id}
+                  onSelect={handleSampleSelect}
+                  disabled={loading}
+                />
+              </div>
+
+              {/* Area + Department */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                 <div>
-                  <label htmlFor="location_area" className="block text-sm font-medium text-gray-700 mb-2">
-                    Area / Locality <span className="text-red-500" aria-hidden="true">*</span>
+                  <label htmlFor="location-area" className="block text-sm font-bold text-slate-800 mb-2">
+                    Locality / Area <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
-                    <MapPin className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" aria-hidden="true" />
+                    <MapPin
+                      className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
                     <input
+                      id="location-area"
                       type="text"
-                      id="location_area"
-                      name="location_area"
-                      required
-                      value={formData.location_area}
-                      onChange={handleFieldChange}
-                      placeholder={LOCATION_PLACEHOLDERS[selectedLanguage] || LOCATION_PLACEHOLDERS.English}
-                      className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors"
+                      value={locationArea}
+                      onChange={(e) => setLocationArea(e.target.value)}
+                      placeholder={LOCATION_PLACEHOLDERS[selectedLang.id]}
+                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-sm text-slate-900 placeholder-slate-400 font-multilingual focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition-all"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label htmlFor="department" className="block text-sm font-medium text-gray-700 mb-2">
-                    Department <span className="text-red-500" aria-hidden="true">*</span>
+                  <label htmlFor="department-select" className="block text-sm font-bold text-slate-800 mb-2">
+                    Department (Optional Suggestion)
                   </label>
                   <div className="relative">
-                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" aria-hidden="true" />
+                    <Building2
+                      className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
                     <select
-                      id="department"
-                      name="department"
-                      required
-                      value={formData.department}
-                      onChange={handleFieldChange}
-                      className="w-full pl-10 pr-10 py-3 border border-gray-200 rounded-xl text-gray-900 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:border-transparent transition-colors appearance-none bg-white"
+                      id="department-select"
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 bg-slate-50/40 focus:bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-orange-500/30 focus:border-orange-500 transition-all"
                     >
-                      {DEPARTMENTS.map(dept => (
-                        <option key={dept.code} value={dept.code}>
-                          {dept.code} - {dept.name}
+                      {departments.map((dept) => (
+                        <option key={dept.dept_code} value={dept.dept_code}>
+                          {dept.dept_code} — {dept.name}
                         </option>
                       ))}
                     </select>
-                    <svg className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                    </svg>
                   </div>
-                </div>
-              </div>
-
-              {/* Department Guide */}
-              <div className="bg-navy-50 border border-navy-100 rounded-xl p-5">
-                <p className="text-sm font-medium text-navy-800 mb-3 flex items-center gap-2">
-                  <Building2 className="w-4 h-4" aria-hidden="true" />
-                  Department Guide
-                </p>
-                <div className="space-y-2 text-xs text-navy-600">
-                  {DEPARTMENTS.map(dept => (
-                    <div key={dept.code} className="flex gap-3 p-2 bg-white/50 rounded-lg">
-                      <span className="font-medium text-navy-900 w-20 flex-shrink-0">{dept.code}</span>
-                      <span>{dept.description}</span>
-                    </div>
-                  ))}
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    Not sure which agency? Gemini AI verifies your complaint and auto-routes it to the right department.
+                  </p>
                 </div>
               </div>
 
               {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full sm:w-auto px-10 py-4 bg-saffron-500 text-white font-semibold rounded-xl hover:bg-saffron-600 focus:outline-none focus:ring-2 focus:ring-saffron-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-3"
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
-                    Submitting...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-5 h-5" aria-hidden="true" />
-                    Submit Complaint
-                  </>
-                )}
-              </button>
-            </form>
-
-            {/* Department Workload */}
-            {departments.length > 0 && (
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-6">
-                <h3 className="text-sm font-semibold text-navy-900 mb-4 flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-saffron-500" aria-hidden="true" />
-                  Department Workload
-                </h3>
-                <div className="space-y-3">
-                  {departments.map(dept => {
-                    const capacity = dept.max_capacity || 0;
-                    const active = dept.active_tickets || 0;
-                    const hasValidCapacity = capacity > 0;
-                    const percentage = hasValidCapacity ? Math.round((active / capacity) * 100) : null;
-                    let loadStatus = 'Normal';
-                    let statusColor = 'bg-green-100 text-green-700';
-                    let percentageDisplay = 'Unavailable';
-                    let loadStatusDisplay = 'Unavailable';
-                    let unavailableColor = 'bg-gray-100 text-gray-600';
-                    if (hasValidCapacity) {
-                      if (percentage >= 100) {
-                        loadStatus = 'Overloaded';
-                        statusColor = 'bg-red-100 text-red-700';
-                      } else if (percentage >= 70) {
-                        loadStatus = 'High';
-                        statusColor = 'bg-orange-100 text-orange-700';
-                      }
-                      percentageDisplay = `${percentage}% (${active}/${capacity})`;
-                      loadStatusDisplay = loadStatus;
-                    }
-                    const percentageColor = hasValidCapacity ? statusColor : unavailableColor;
-                    const loadStatusColor = hasValidCapacity ? statusColor : unavailableColor;
-                    return (
-                      <div key={dept.dept_code} className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                        <div className="flex items-center gap-3">
-                          <span className="font-medium text-navy-900 w-16">{dept.dept_code}</span>
-                          <span className="text-sm text-navy-600">{dept.name}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          {hasValidCapacity && (
-                            <div className="w-32 h-2 bg-gray-200 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full transition-all ${percentage >= 100 ? 'bg-red-500' : percentage >= 70 ? 'bg-orange-500' : 'bg-green-500'}`}
-                                style={{ width: `${Math.min(percentage, 100)}%` }}
-                              />
-                            </div>
-                          )}
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded ${percentageColor}`}>
-                            {percentageDisplay}
-                          </span>
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded ${loadStatusColor}`}>
-                            {loadStatusDisplay}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Track Link */}
-            {success && submittedTicket && !loading && (
-              <div className="bg-saffron-50 border border-saffron-200 rounded-xl p-5 text-center animate-fade-in">
-                <p className="text-saffron-800 font-medium mb-4">Your complaint has been submitted successfully!</p>
-                <a
-                  href={`/track?t=${submittedTicket.ticket_id}`}
-                  className="inline-flex items-center gap-2 px-6 py-3 bg-saffron-500 text-white font-semibold rounded-xl hover:bg-saffron-600 transition-colors"
+              <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-t border-slate-100">
+                <p className="text-xs text-slate-500">
+                  Submitting in <strong className="text-slate-700">{selectedLang.id}</strong> via{' '}
+                  <strong className="text-slate-700 capitalize">{inputMode}</strong> input.
+                </p>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-sm font-bold shadow-sm shadow-orange-600/25 disabled:opacity-60 disabled:cursor-not-allowed transition-all"
                 >
-                  <FileText className="w-4 h-4" aria-hidden="true" />
-                  Track This Complaint
-                </a>
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      <span>Analyzing & Submitting...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" aria-hidden="true" />
+                      <span>Submit Complaint</span>
+                    </>
+                  )}
+                </button>
               </div>
-            )}
-
-            {/* Note about backend compatibility */}
-            <div className="mt-6 p-4 bg-gray-50 border border-gray-200 rounded-xl">
-              <p className="text-xs text-gray-600 text-center">
-                <strong className="text-gray-900">Note:</strong> In live API mode, <code className="bg-white px-1.5 py-0.5 rounded text-saffron-700 font-mono">selected_language</code> and <code className="bg-white px-1.5 py-0.5 rounded text-saffron-700 font-mono">input_mode</code> are sent with the request, but the current backend version stores default values (English/text). Mock mode fully persists these fields.
-              </p>
-            </div>
+            </form>
           </div>
 
-          {/* Sidebar Info */}
-          <div className="hidden lg:block">
-            <div className="sticky top-24 space-y-6">
-              {/* Quick Stats */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-saffron-500" aria-hidden="true" />
-                  Why Use This Portal?
-                </h3>
-                <ul className="space-y-3 text-sm text-gray-600">
-                  <li className="flex items-start gap-3">
-                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
-                    <span>Direct routing to the right department</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
-                    <span>Track status with your ticket ID</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
-                    <span>Submit in English, Kannada, or Hindi</span>
-                  </li>
-                  <li className="flex items-start gap-3">
-                    <div className="w-2 h-2 mt-2 rounded-full bg-saffron-500 flex-shrink-0" />
-                    <span>Voice input for hands-free reporting</span>
-                  </li>
-                </ul>
-              </div>
-
-              {/* Language Support */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
-                  <Globe className="w-5 h-5 text-saffron-500" aria-hidden="true" />
-                  Language Support
-                </h3>
-                <div className="space-y-2">
-                  {Object.entries(LOCALES).map(([name, locale]) => (
-                    <div key={locale} className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                      <span className="text-sm font-medium text-gray-900 w-24">{name}</span>
-                      <span className="text-xs text-gray-500 font-mono px-2 py-1 bg-white rounded border">{locale}</span>
+          {/* Right 4 Columns: Helpful Sidebar */}
+          <aside className="lg:col-span-4 space-y-6">
+            {/* 3-Step Visual Flow */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 mb-5">
+                <Sparkles className="w-4 h-4 text-orange-600" aria-hidden="true" />
+                How AI Triage Works
+              </h3>
+              <ol className="space-y-4">
+                {[
+                  {
+                    step: '01',
+                    title: 'Speak or Type Naturally',
+                    desc: 'Report in Kannada, Hindi, English, Kanglish, or Hinglish using text or voice.',
+                    icon: MessageSquareText,
+                  },
+                  {
+                    step: '02',
+                    title: 'Gemini AI Verification & Routing',
+                    desc: 'Filters spam, summarizes in English, detects duplicates, and routes to the right agency.',
+                    icon: ShieldCheck,
+                  },
+                  {
+                    step: '03',
+                    title: 'Live SLA & Officer Escalation',
+                    desc: 'Assigns priority (2h–72h SLA) and escalates automatically if overdue.',
+                    icon: Clock,
+                  },
+                ].map((item) => (
+                  <li key={item.step} className="flex items-start gap-3.5">
+                    <div className="w-9 h-9 rounded-xl bg-slate-900 text-orange-400 font-mono text-xs font-bold flex items-center justify-center shrink-0">
+                      {item.step}
                     </div>
-                  ))}
-                </div>
-              </div>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900">{item.title}</p>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{item.desc}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </div>
 
-              {/* Voice Input Info */}
-              <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
-                <h3 className="text-lg font-semibold text-navy-900 mb-4 flex items-center gap-2">
-                  <Mic className="w-5 h-5 text-saffron-500" aria-hidden="true" />
-                  Voice Input Tips
-                </h3>
-                <ul className="space-y-2 text-sm text-gray-600">
-                  <li className="flex items-start gap-2">
-                    <span className="text-saffron-500">-</span>
-                    <span>Click microphone, speak clearly, click again to stop</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-saffron-500">-</span>
-                    <span>Works best in Chrome, Edge, Safari</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-saffron-500">-</span>
-                    <span>Select your language first for accurate recognition</span>
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <span className="text-saffron-500">-</span>
-                    <span>Transcript appends to existing text - no overwriting</span>
-                  </li>
-                </ul>
+            {/* Clickable Language Badges */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 mb-3">
+                <Globe className="w-4 h-4 text-orange-600" aria-hidden="true" />
+                Live Language Support
+              </h3>
+              <p className="text-xs text-slate-500 mb-4">
+                Click any language below to switch form placeholders, samples, and voice locale.
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {LANGUAGES.map((lang) => {
+                  const active = selectedLang.id === lang.id;
+                  return (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      onClick={() => handleLanguageSelect(lang)}
+                      className={`p-3 rounded-xl border text-center transition-all ${
+                        active
+                          ? 'bg-orange-50 border-orange-300 text-orange-800 shadow-sm'
+                          : 'bg-slate-50/70 border-slate-200/80 text-slate-700 hover:border-slate-300'
+                      }`}
+                    >
+                      <span className="block text-sm font-bold font-multilingual">{lang.nativeLabel}</span>
+                      <span className="block text-[10px] font-mono text-slate-500 mt-0.5">{lang.locale}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
+
+            {/* Supported Bengaluru Agencies */}
+            <div className="rounded-2xl bg-white border border-slate-200/80 shadow-sm p-6">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2 mb-4">
+                <Building2 className="w-4 h-4 text-orange-600" aria-hidden="true" />
+                Bengaluru Civic Agencies
+              </h3>
+              <div className="space-y-2.5">
+                {departments.map((dept) => (
+                  <div
+                    key={dept.dept_code}
+                    className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/70 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-slate-900 tracking-wide">
+                          {dept.dept_code}
+                        </span>
+                        {dept.overloaded === true && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-100 text-rose-700">
+                            High Load
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+                        {dept.description}
+                      </p>
+                    </div>
+                    {typeof dept.active_tickets === 'number' && (
+                      <span className="text-[11px] font-mono font-semibold text-slate-600 bg-white border border-slate-200 px-2 py-0.5 rounded-md shrink-0">
+                        {dept.active_tickets} active
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </aside>
         </div>
       </main>
-
-      {/* Footer */}
-      <footer className="bg-navy-900 text-navy-200 py-12 mt-12">
-        <div className="max-w-6xl mx-auto px-4">
-          <div className="grid md:grid-cols-4 gap-8 mb-8">
-            <div>
-              <div className="flex items-center gap-2 text-white font-semibold text-lg mb-4">
-                <Shield className="w-6 h-6 text-saffron-400" aria-hidden="true" />
-                <span>Civic Helpdesk</span>
-              </div>
-              <p className="text-sm text-navy-300">AI-Powered Multilingual Civic Helpdesk and Automated Triage System for Bengaluru.</p>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Quick Links</h4>
-              <ul className="space-y-2 text-sm">
-                <li><a href="/" className="hover:text-saffron-400 transition-colors">Report Issue</a></li>
-                <li><a href="/track" className="hover:text-saffron-400 transition-colors">Track Ticket</a></li>
-                <li><a href="/admin" className="hover:text-saffron-400 transition-colors">Admin Portal</a></li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Departments</h4>
-              <ul className="space-y-2 text-sm text-navy-300">
-                <li>BBMP - Civic Infrastructure</li>
-                <li>BESCOM - Electricity</li>
-                <li>BWSSB - Water & Sewerage</li>
-                <li>BTP - Traffic Police</li>
-              </ul>
-            </div>
-            <div>
-              <h4 className="text-white font-semibold mb-4">Support</h4>
-              <ul className="space-y-2 text-sm text-navy-300">
-                <li>BBMP Helpline: 1533</li>
-                <li>BESCOM Helpline: 1912</li>
-                <li>BWSSB Helpline: 1916</li>
-                <li>Police Emergency: 100</li>
-              </ul>
-            </div>
-          </div>
-          <div className="border-t border-navy-800 pt-8 text-center text-sm text-navy-400">
-            <p>&copy; 2025 Bengaluru Civic Helpdesk. Built for citizens, by citizens.</p>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

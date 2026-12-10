@@ -1,199 +1,195 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { Mic, MicOff, AlertTriangle, CheckCircle } from 'lucide-react';
+import { Mic, MicOff, Square, AlertTriangle } from 'lucide-react';
 
 const VOICE_ERROR_MESSAGES = {
-  not_supported: 'Voice input is not supported in this browser. Please use Chrome, Edge, or Safari.',
-  permission_denied: 'Microphone access was denied. Please enable microphone permissions in your browser settings.',
-  permission_dismissed: 'Microphone permission was dismissed. Please reload the page and allow access.',
-  no_speech: 'No speech detected. Please try speaking closer to the microphone.',
-  audio_capture: 'Audio capture failed. Please check your microphone connection.',
-  network: 'Network error occurred during recognition. Please check your connection.',
-  aborted: 'Voice recognition was aborted. Please try again.',
-  language_not_supported: 'The selected language is not supported for voice recognition.',
-  unknown: 'An unknown error occurred. Please try again.',
+  not_supported: 'Voice dictation is not supported in this browser. Try Chrome or Edge.',
+  'not-allowed': 'Microphone access was denied. Enable microphone permissions to dictate.',
+  'service-not-allowed': 'Speech recognition service is not allowed in this browser.',
+  'no-speech': 'No speech detected. Try speaking closer to the microphone.',
+  'audio-capture': 'No microphone found. Check your audio input device.',
+  network: 'Network error during voice recognition. Please try again.',
+  aborted: 'Voice dictation stopped.',
+  'language-not-supported': 'Selected language is not supported by this browser speech engine.',
+  unknown: 'Voice input encountered an error. Please try again.',
 };
 
 export default function VoiceInput({ locale, onTranscript, onError, disabled = false }) {
-  const [state, setState] = useState('idle'); // 'idle' | 'listening' | 'error' | 'unsupported'
-  const [errorMessage, setErrorMessage] = useState('');
+  const [status, setStatus] = useState('idle'); // 'idle' | 'listening' | 'error' | 'unsupported'
+  const [interimText, setInterimText] = useState('');
   const recognitionRef = useRef(null);
   const isListeningRef = useRef(false);
-  const [isSupported, setIsSupported] = useState(false);
+  const onTranscriptRef = useRef(onTranscript);
+  const onErrorRef = useRef(onError);
 
-  // Check browser support on mount
+  useEffect(() => {
+    onTranscriptRef.current = onTranscript;
+    onErrorRef.current = onError;
+  }, [onTranscript, onError]);
+
   useEffect(() => {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      setIsSupported(true);
-      recognitionRef.current = new SpeechRecognition();
-      recognitionRef.current.continuous = true;
-      recognitionRef.current.interimResults = true;
-      recognitionRef.current.lang = locale;
-
-      recognitionRef.current.onstart = () => {
-        isListeningRef.current = true;
-        setState('listening');
-        setErrorMessage('');
-      };
-
-      recognitionRef.current.onend = () => {
-        isListeningRef.current = false;
-        if (state === 'listening') {
-          setState('idle');
-        }
-      };
-
-      recognitionRef.current.onerror = (event) => {
-        let message = VOICE_ERROR_MESSAGES[event.error] || VOICE_ERROR_MESSAGES.unknown;
-        if (event.error === 'not-allowed') {
-          message = VOICE_ERROR_MESSAGES.permission_denied;
-        } else if (event.error === 'language-not-supported') {
-          message = VOICE_ERROR_MESSAGES.language_not_supported;
-        }
-        setErrorMessage(message);
-        setState('error');
-        onError?.(message);
-      };
-
-      recognitionRef.current.onresult = (event) => {
-        let finalTranscript = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          if (event.results[i].isFinal) {
-            finalTranscript += event.results[i][0].transcript;
-          }
-        }
-        if (finalTranscript.trim()) {
-          onTranscript(finalTranscript.trim());
-        }
-      };
-    } else {
-      setIsSupported(false);
-      setState('unsupported');
-      setErrorMessage(VOICE_ERROR_MESSAGES.not_supported);
-    }
-
-    return () => {
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.abort();
-        } catch (e) {
-          // Ignore abort errors
-        }
-      }
-    };
-  }, []);
-
-  // Update locale when it changes
-  useEffect(() => {
-    if (recognitionRef.current && isSupported) {
-      recognitionRef.current.lang = locale;
-    }
-  }, [locale, isSupported]);
-
-  const handleClick = useCallback(() => {
-    if (!isSupported) {
-      setErrorMessage(VOICE_ERROR_MESSAGES.not_supported);
-      onError?.(VOICE_ERROR_MESSAGES.not_supported);
+    if (!SpeechRecognition) {
+      setStatus('unsupported');
       return;
     }
 
-    if (disabled) return;
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = locale;
+
+    recognition.onstart = () => {
+      isListeningRef.current = true;
+      setStatus('listening');
+      setInterimText('');
+    };
+
+    recognition.onend = () => {
+      isListeningRef.current = false;
+      setInterimText('');
+      setStatus((prev) => (prev === 'listening' ? 'idle' : prev));
+    };
+
+    recognition.onerror = (event) => {
+      isListeningRef.current = false;
+      setInterimText('');
+      if (event.error === 'aborted') {
+        setStatus('idle');
+        return;
+      }
+      const message = VOICE_ERROR_MESSAGES[event.error] || VOICE_ERROR_MESSAGES.unknown;
+      setStatus('error');
+      onErrorRef.current?.(message);
+    };
+
+    recognition.onresult = (event) => {
+      let finalChunk = '';
+      let interimChunk = '';
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0]?.transcript || '';
+        if (event.results[i].isFinal) {
+          finalChunk += transcript;
+        } else {
+          interimChunk += transcript;
+        }
+      }
+      setInterimText(interimChunk);
+      if (finalChunk.trim()) {
+        onTranscriptRef.current?.(finalChunk.trim());
+      }
+    };
+
+    recognitionRef.current = recognition;
+
+    return () => {
+      try {
+        recognition.abort();
+      } catch {
+        // Ignore cleanup errors
+      }
+      recognitionRef.current = null;
+      isListeningRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.lang = locale;
+    }
+  }, [locale]);
+
+  const toggleListening = useCallback(() => {
+    if (disabled || status === 'unsupported') return;
 
     if (isListeningRef.current) {
-      // Stop listening
       try {
         recognitionRef.current?.stop();
-      } catch (e) {
+      } catch {
         // Ignore
       }
-      setState('idle');
-    } else {
-      // Start listening
-      try {
-        setErrorMessage('');
-        recognitionRef.current?.start();
-      } catch (e) {
-        setErrorMessage(VOICE_ERROR_MESSAGES.unknown);
-        setState('error');
-        onError?.(VOICE_ERROR_MESSAGES.unknown);
-      }
+      isListeningRef.current = false;
+      setInterimText('');
+      setStatus('idle');
+      return;
     }
-  }, [isSupported, disabled, onError]);
 
-  if (!isSupported || state === 'unsupported') {
+    try {
+      onErrorRef.current?.('');
+      recognitionRef.current.lang = locale;
+      recognitionRef.current.start();
+    } catch {
+      setStatus('error');
+      onErrorRef.current?.(VOICE_ERROR_MESSAGES.unknown);
+    }
+  }, [disabled, locale, status]);
+
+  if (status === 'unsupported') {
     return (
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          disabled
-          className="p-3 rounded-lg bg-gray-100 text-gray-400 cursor-not-allowed transition-colors"
-          aria-label="Voice input not supported"
-          title={VOICE_ERROR_MESSAGES.not_supported}
-        >
-          <MicOff className="w-5 h-5" aria-hidden="true" />
-        </button>
-        <span className="text-xs text-gray-500 font-kannada font-devanagari">Voice input unavailable</span>
-      </div>
+      <button
+        type="button"
+        disabled
+        title={VOICE_ERROR_MESSAGES.not_supported}
+        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-400 border border-slate-200 cursor-not-allowed"
+        aria-label="Voice input not supported in this browser"
+      >
+        <MicOff className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>Voice N/A</span>
+      </button>
     );
   }
 
-  const isListening = state === 'listening';
-  const hasError = state === 'error';
+  const isListening = status === 'listening';
+  const hasError = status === 'error';
 
   return (
-    <div className="flex items-center gap-2">
-      <div className="relative">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative inline-flex">
+        {isListening && (
+          <span
+            className="absolute inset-0 rounded-xl bg-orange-500/40 animate-pulse-ring pointer-events-none"
+            aria-hidden="true"
+          />
+        )}
         <button
           type="button"
-          onClick={handleClick}
+          onClick={toggleListening}
           disabled={disabled}
-          className={`
-            p-3 rounded-lg transition-all duration-200 flex items-center justify-center
-            ${isListening
-              ? 'bg-saffron-500 text-white shadow-lg shadow-saffron-500/30'
-              : hasError
-              ? 'bg-red-100 text-red-600 hover:bg-red-200'
-              : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-            }
-            ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-          `}
-          aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
           aria-pressed={isListening}
+          aria-label={isListening ? 'Stop voice dictation' : 'Start voice dictation'}
+          className={`relative inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all border ${
+            isListening
+              ? 'bg-orange-600 text-white border-orange-600 shadow-sm shadow-orange-600/30'
+              : hasError
+              ? 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              : 'bg-slate-900 text-white border-slate-900 hover:bg-slate-800'
+          } disabled:opacity-50 disabled:cursor-not-allowed`}
         >
           {isListening ? (
             <>
-              <Mic className="w-5 h-5" aria-hidden="true" />
-              <span className="absolute inset-0 rounded-lg border-2 border-saffron-500/50 animate-pulse-ring" aria-hidden="true" />
+              <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+              <span>Stop Listening</span>
             </>
           ) : hasError ? (
-            <AlertTriangle className="w-5 h-5" aria-hidden="true" />
+            <>
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Retry Voice</span>
+            </>
           ) : (
-            <Mic className="w-5 h-5" aria-hidden="true" />
+            <>
+              <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Voice Input ({locale})</span>
+            </>
           )}
         </button>
-        {isListening && (
-          <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 px-2 py-1 bg-gray-900 text-white text-xs rounded whitespace-nowrap">
-            Listening... Click to stop
-          </span>
-        )}
       </div>
 
-      {(hasError || isListening) && (
-        <div className={`flex-1 min-w-0 px-2 py-1.5 rounded-lg text-xs transition-colors ${
-          hasError ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-saffron-50 text-saffron-700 border border-saffron-200'
-        }`}>
-          {hasError ? (
-            <div className="flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" aria-hidden="true" />
-              <span className="truncate font-kannada font-devanagari">{errorMessage}</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-saffron-500 animate-pulse" aria-hidden="true" />
-              <span className="font-kannada font-devanagari">Listening... Speak now</span>
-            </div>
-          )}
-        </div>
+      {isListening && (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-700 bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-lg">
+          <span className="w-2 h-2 rounded-full bg-orange-600 animate-pulse" aria-hidden="true" />
+          <span className="font-multilingual max-w-[220px] truncate">
+            {interimText ? `"${interimText}"` : 'Listening... speak now'}
+          </span>
+        </span>
       )}
     </div>
   );

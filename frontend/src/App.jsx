@@ -1,24 +1,32 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import Navbar from './components/Navbar';
 import CitizenPortal from './pages/CitizenPortal';
 import TrackTicket from './pages/TrackTicket';
 import AdminDashboard from './pages/AdminDashboard';
-import './App.css';
 
-function App() {
+function AppShell() {
+  const location = useLocation();
+  const isAdminRoute = location.pathname.startsWith('/admin');
+
   return (
-    <BrowserRouter>
-      <div className="min-h-screen bg-gray-50">
-        <main className="max-w-6xl mx-auto px-4 py-8">
-          <Routes>
-            <Route path="/" element={<CitizenPortal />} />
-            <Route path="/track" element={<TrackTicket />} />
-            <Route path="/admin/*" element={<AdminDashboard />} />
-            <Route path="*" element={<Navigate to="/" />} />
-          </Routes>
-        </main>
+    <div className="w-full min-h-screen bg-slate-50 flex flex-col">
+      {!isAdminRoute && <Navbar />}
+      <div className="flex-1 w-full">
+        <Routes>
+          <Route path="/" element={<CitizenPortal />} />
+          <Route path="/track" element={<TrackTicket />} />
+          <Route path="/admin/*" element={<AdminDashboard />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </div>
-    </BrowserRouter>
+    </div>
   );
 }
 
-export default App;
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppShell />
+    </BrowserRouter>
+  );
+}
