@@ -375,7 +375,7 @@ export default function AdminDashboard() {
               <ShieldCheck className="w-7 h-7" aria-hidden="true" />
             </div>
             <h1 className="mt-4 text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
-              NammaCivic <span className="text-orange-400">Admin</span>
+              Bengaluru Civic <span className="text-orange-400">Helpdesk</span>
             </h1>
             <p className="mt-1.5 text-sm text-slate-400">
               Municipal Command Center · Bengaluru Civic Operations
@@ -514,7 +514,7 @@ export default function AdminDashboard() {
           </div>
           <div className="leading-tight">
             <span className="block text-sm font-extrabold text-white tracking-tight">
-              NammaCivic <span className="text-orange-400">AI</span>
+              Bengaluru Civic <span className="text-orange-400">Helpdesk</span>
             </span>
             <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               Admin Command

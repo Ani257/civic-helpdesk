@@ -63,17 +63,17 @@ export default function Navbar() {
           <Link
             to="/"
             className="flex items-center gap-3 group focus:outline-none"
-            aria-label="NammaCivic AI Home"
+            aria-label="Bengaluru Civic Helpdesk Home"
           >
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-orange-600 flex items-center justify-center shadow-sm shadow-orange-600/30 ring-1 ring-white/15">
               <ShieldCheck className="w-5 h-5 text-white" aria-hidden="true" />
             </div>
             <div className="leading-tight">
               <span className="block text-base sm:text-lg font-extrabold tracking-tight text-white">
-                NammaCivic <span className="text-orange-400">AI</span>
+                Bengaluru Civic <span className="text-orange-400">Helpdesk</span>
               </span>
               <span className="hidden sm:block text-[11px] font-medium text-slate-400 tracking-wide">
-                Bengaluru Civic Helpdesk
+                Multilingual AI Portal
               </span>
             </div>
           </Link>
